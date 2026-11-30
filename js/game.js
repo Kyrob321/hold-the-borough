@@ -1,0 +1,779 @@
+// Hold the Borough: simulation (economy, peasants, troops, Danes, raids).
+import { B, U, RATIONS, TAXES, MONTH_SECS, SILLY, MARKET } from './data.js';
+import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
+
+export const G = { ready: false };
+const listeners = {};
+export const on = (ev, fn) => ((listeners[ev] ||= []).push(fn));
+export const emit = (ev, ...a) => (listeners[ev] || []).forEach(f => f(...a));
+export const toast = (text, kind = 'info', ttl = 5) => emit('toast', { text, kind, ttl });
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// ---------------------------------------------------------------- setup
+export function newGame(opt) {
+  for (const k of Object.keys(G)) delete G[k];
+  const W = opt.W || 56, H = opt.H || 56;
+  const center = opt.center || [W / 2, H / 2 + 4];
+  const map = opt.map || genMap({ W, H, seed: opt.seed ?? 7, river: opt.river ?? 0.22, forest: opt.forest ?? 0.5,
+    stone: opt.stone ?? 0.5, marsh: opt.marsh ?? 0.25, center, clear: opt.clear ?? 7, entries: opt.entries ?? 3 });
+  Object.assign(G, {
+    ready: true, alarm: null, mode: opt.mode || 'endless', scen: opt.scen || null, burh: opt.burh || null, opt,
+    map, W: map.W, H: map.H, time: 0, month: opt.month ?? 2, monthT: 0, year: opt.year ?? 878, speed: 1, paused: false,
+    res: Object.assign({ wood: 60, stone: 15, food: 60, barley: 0, ale: 0, spears: 4, bows: 3, swords: 0, silver: 80 }, opt.res || {}),
+    popularity: opt.popularity ?? 62, ration: 2, tax: 1, popLog: [], popDelta: 0,
+    buildings: [], bmap: new Map(), units: [], umap: new Map(), ships: [], shots: [], fx: [], nextId: 1,
+    raid: { wave: 0, nextMonth: (opt.month ?? 2) + (opt.firstRaid ?? 4), state: 'calm', greed: 1, plan: null, survived: 0, gelt: 0 },
+    sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
+    stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
+  });
+  G.center = center;
+  const hx = Math.round(center[0] - 2), hy = Math.round(center[1] - 1.5);
+  if (!opt.noHall) {
+    placeBuilding('hall', hx, hy, true);
+    placeBuilding('campfire', hx + 1, hy + 5, true);
+    if (!opt.bare) {
+      placeBuilding('stockpile', hx + 5, hy + 1, true);
+      placeBuilding('granary', hx - 3, hy + 1, true);
+    }
+  }
+  const startPeasants = opt.peasants ?? 8;
+  const cf = G.buildings.find(b => b.type === 'campfire');
+  for (let i = 0; i < startPeasants; i++) if (cf) spawnUnit(i % 3 ? 'peasant' : 'peasant2', cf.x + 0.5 + (Math.random() - 0.5) * 2, cf.y + 0.5 + (Math.random() - 0.5) * 2);
+  if (!opt.noAlfred && G.buildings.length) { const h = G.buildings[0]; spawnUnit('alfred', h.x + 1.5, h.y + h.h + 1.2); }
+  for (const [k, n] of Object.entries(opt.troops || { spearman: 3 })) for (let i = 0; i < n; i++) {
+    const h = G.buildings[0] || { x: center[0], y: center[1], w: 1, h: 1 };
+    spawnUnit(k, h.x + 0.5 + i % 4, h.y + h.h + 2 + Math.floor(i / 4));
+  }
+  if (opt.setup) opt.setup(G);
+  recomputeWalls(); G.flowDirty = true;
+  emit('new');
+  return G;
+}
+
+// ---------------------------------------------------------------- buildings
+const idx = (x, y) => y * G.W + x;
+export const bAt = (x, y) => (x < 0 || y < 0 || x >= G.W || y >= G.H) ? null : G.bmap.get(G.map.struct[idx(x, y)]) || null;
+export const isDefense = (b) => !!(B[b.type].wall || B[b.type].gate || B[b.type].tower);
+
+export function canPlace(type, x, y) {
+  const d = B[type], m = G.map;
+  if (x < 0 || y < 0 || x + d.w > G.W || y + d.h > G.H) return { ok: false, why: 'Off the map' };
+  let stone = 0;
+  for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
+    const k = idx(x + i, y + j), t = m.ter[k];
+    if (m.struct[k] >= 0) return { ok: false, why: 'Something is already built here' };
+    if (t === T.WATER) return { ok: false, why: "Can't build on water" };
+    if (t === T.MARSH && !d.wall) return { ok: false, why: 'Too boggy to build here' };
+    if (m.tree[k]) return { ok: false, why: 'Trees in the way (woodcutters will clear them)' };
+    if (m.rock[k] && !d.needStone) return { ok: false, why: 'Rocks in the way' };
+    if (t === T.STONE) stone++;
+    if (G.units.some(u => u.side === 1 && !u.dead && (u.x | 0) === x + i && (u.y | 0) === y + j)) return { ok: false, why: 'Danes standing there!' };
+  }
+  if (d.needStone && stone < 2) return { ok: false, why: 'A quarry must be on grey stony ground' };
+  return { ok: true };
+}
+export function afford(cost, n = 1) { if (!G.res) return false; for (const [k, v] of Object.entries(cost || {})) if ((G.res[k] || 0) < v * n) return false; return true; }
+function pay(cost, n = 1) { for (const [k, v] of Object.entries(cost || {})) G.res[k] -= v * n; }
+export function costText(cost) { return Object.entries(cost || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'free'; }
+
+export function placeBuilding(type, x, y, free = false) {
+  const d = B[type];
+  if (!free) {
+    const c = canPlace(type, x, y); if (!c.ok) return c;
+    if (!afford(d.cost)) return { ok: false, why: 'Not enough ' + Object.keys(d.cost).filter(k => G.res[k] < d.cost[k]).join(' and ') };
+    pay(d.cost);
+  }
+  const b = { id: G.nextId++, type, x, y, w: d.w, h: d.h, hp: d.hp, maxhp: d.hp, worker: null, timer: 0, fire: 0, mask: 0,
+    prod: type === 'smithy' ? G.smithDefault : null, built: G.time, dane: !!d.dane };
+  for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
+    const k = idx(x + i, y + j); G.map.struct[k] = b.id; G.map.tree[k] = 0; if (d.needStone) G.map.rock[k] = 0;
+    if (G.map.ter[k] === T.FOREST) G.map.ter[k] = T.GRASS;
+  }
+  G.buildings.push(b); G.bmap.set(b.id, b);
+  if (isDefense(b)) recomputeWalls(x - 1, y - 1, x + d.w, y + d.h);
+  G.flowDirty = true; if (!free) G.stats.built++;
+  emit('built', b); emit('terrain');
+  return { ok: true, b };
+}
+
+export function removeBuilding(b, ruin = true) {
+  if (!G.bmap.has(b.id)) return;
+  for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) G.map.struct[idx(b.x + i, b.y + j)] = -1;
+  G.buildings.splice(G.buildings.indexOf(b), 1); G.bmap.delete(b.id);
+  if (b.worker) { const u = G.umap.get(b.worker); if (u) jobless(u); }
+  for (const u of G.units) if (u.home === b.id) jobless(u);
+  if (ruin && !isDefense(b) && b.type !== 'campfire') G.fx.push({ k: 'ruin', x: b.x + b.w / 2, y: b.y + b.h / 2, t: 0, ttl: 40, w: b.w, h: b.h });
+  if (isDefense(b)) recomputeWalls(b.x - 1, b.y - 1, b.x + b.w, b.y + b.h);
+  // units standing on a destroyed wall drop to the ground
+  for (const u of G.units) if ((u.x | 0) >= b.x && (u.x | 0) < b.x + b.w && (u.y | 0) >= b.y && (u.y | 0) < b.y + b.h) u.zT = 0;
+  G.flowDirty = true; emit('terrain'); emit('removed', b);
+  if (b.type === 'hall' && !G.over) gameOver(false, 'The Danes burned Alfred\'s Hall!');
+}
+
+export function demolish(b) {
+  const d = B[b.type]; if (d.fixed) return false;
+  for (const [k, v] of Object.entries(d.cost || {})) G.res[k] += Math.floor(v / 2);
+  removeBuilding(b, false); return true;
+}
+
+function wallFamily(b) { return b && isDefense(b) && !b.dane; }
+export function recomputeWalls(x0 = 0, y0 = 0, x1 = G.W - 1, y1 = G.H - 1) {
+  for (const b of G.buildings) {
+    if (!isDefense(b)) continue;
+    if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1) continue;
+    const n = wallFamily(bAt(b.x, b.y - 1)) && bAt(b.x, b.y - 1) !== b, e = wallFamily(bAt(b.x + 1, b.y)) && bAt(b.x + 1, b.y) !== b,
+      s = wallFamily(bAt(b.x, b.y + 1)) && bAt(b.x, b.y + 1) !== b, w = wallFamily(bAt(b.x - 1, b.y)) && bAt(b.x - 1, b.y) !== b;
+    b.mask = (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0);
+    b.axis = (e || w) && !(n || s) ? 'x' : (n || s) && !(e || w) ? 'y' : (e || w) ? 'x' : 'y';
+  }
+}
+
+// ---------------------------------------------------------------- units
+export function spawnUnit(kind, x, y, extra = {}) {
+  const d = U[kind];
+  const u = { id: G.nextId++, kind, side: d.side, x, y, z: 0, zT: 0, hp: d.hp, maxhp: d.hp, path: [], target: null, tb: null,
+    cd: Math.random() * 0.5, anim: 'idle', at: Math.random(), face: 'se', flip: false, dead: false, deadT: 0,
+    role: d.side === 1 ? 'dane' : (kind.startsWith('peasant') ? 'idle' : 'troop'), guard: [x, y], job: null, carry: null, home: null,
+    state: 'idle', thinkT: Math.random() * 0.4, ordered: false, ...extra };
+  G.units.push(u); G.umap.set(u.id, u);
+  return u;
+}
+function jobless(u) { u.home = null; u.job = null; u.role = 'idle'; u.carry = null; u.path = []; u.state = 'idle'; u.hidden = false; }
+export const peasants = () => G.units.filter(u => !u.dead && u.side === 0 && (u.role === 'idle' || u.role === 'worker'));
+export const troops = () => G.units.filter(u => !u.dead && u.side === 0 && u.role === 'troop');
+export const danes = () => G.units.filter(u => !u.dead && u.side === 1);
+export const housing = () => G.buildings.reduce((s, b) => s + (B[b.type].house || 0), 0);
+
+// passability
+function costSaxon(i) {
+  const m = G.map, t = m.ter[i]; if (t === T.WATER || m.rock[i]) return Infinity;
+  const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return Infinity;
+    if (d.walk || d.wall || d.gate || d.tower) return 1; return Infinity; }
+  return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1;
+}
+function costDane(i) {
+  const m = G.map, t = m.ter[i]; if (t === T.WATER || m.rock[i]) return Infinity;
+  const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); if (b.dane) return 1.2; const d = B[b.type];
+    if (d.walk && !d.wall) return 1.3; return 1 + b.hp / 22; }
+  return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1;
+}
+export function pathFor(u, tx, ty) {
+  return astar(G.map, u.x, u.y, tx, ty, u.side === 1 ? costDane : costSaxon);
+}
+function approach(b, u) { // nearest walkable tile next to a building
+  let best = null, bd = Infinity;
+  for (let j = -1; j <= b.h; j++) for (let i = -1; i <= b.w; i++) {
+    if (i >= 0 && i < b.w && j >= 0 && j < b.h) continue;
+    const x = b.x + i, y = b.y + j; if (x < 0 || y < 0 || x >= G.W || y >= G.H) continue;
+    if (costSaxon(idx(x, y)) === Infinity) continue;
+    const d = Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y); if (d < bd) { bd = d; best = [x, y]; }
+  }
+  if (B[b.type].walk) return [b.x + (b.w >> 1), b.y + (b.h >> 1)];
+  return best || [b.x, b.y + b.h];
+}
+function goTo(u, x, y) { u.path = pathFor(u, x, y); u.dest = [x + 0.5, y + 0.5]; }
+function nearestB(u, pred) {
+  let best = null, bd = Infinity; for (const b of G.buildings) if (pred(b)) { const d = Math.hypot(b.x + b.w / 2 - u.x, b.y + b.h / 2 - u.y); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+
+// ---------------------------------------------------------------- orders (player)
+export function orderMove(ids, tx, ty) {
+  const us = [...ids].map(i => G.umap.get(i)).filter(u => u && !u.dead && u.role === 'troop');
+  const n = us.length; const cols = Math.ceil(Math.sqrt(n));
+  us.forEach((u, k) => {
+    let gx = Math.floor(tx + (k % cols) - (cols - 1) / 2), gy = Math.floor(ty + Math.floor(k / cols) - (cols - 1) / 2);
+    gx = Math.max(0, Math.min(G.W - 1, gx)); gy = Math.max(0, Math.min(G.H - 1, gy));
+    if (costSaxon(idx(gx, gy)) === Infinity) { gx = Math.floor(tx); gy = Math.floor(ty); }
+    goTo(u, gx, gy); u.guard = [gx + 0.5, gy + 0.5]; u.target = null; u.state = 'move'; u.ordered = true;
+  });
+  return n;
+}
+export function orderAttack(ids, enemy) {
+  for (const i of ids) { const u = G.umap.get(i); if (!u || u.dead || u.role !== 'troop') continue;
+    u.target = enemy.id; u.state = 'fight'; u.ordered = true; u.path = []; }
+}
+export function orderStop(ids) {
+  for (const i of ids) { const u = G.umap.get(i); if (!u) continue; u.path = []; u.target = null; u.state = 'idle'; u.guard = [u.x, u.y]; }
+}
+
+export function recruit(kind) {
+  const d = U[kind];
+  const ms = G.buildings.find(b => b.type === 'muster'); if (!ms) return { ok: false, why: 'Build a Muster Ground first' };
+  const idle = G.units.filter(u => !u.dead && u.role === 'idle');
+  if (!idle.length) return { ok: false, why: 'No idle peasants at the campfire' };
+  if (!afford(d.cost)) return { ok: false, why: 'You need ' + costText(d.cost) };
+  pay(d.cost);
+  const p = idle.reduce((a, b) => (D(a, ms) < D(b, ms) ? a : b));
+  killQuiet(p);
+  const u = spawnUnit(kind, ms.x + 0.6 + Math.random() * (ms.w - 1.2), ms.y + 0.6 + Math.random() * (ms.h - 1.2));
+  u.guard = [u.x, u.y];
+  emit('recruit', u);
+  return { ok: true, u };
+}
+function killQuiet(u) { u.dead = true; u.deadT = 99; G.sel.delete(u.id); }
+
+export function setRation(i) { G.ration = i; }
+export function setTax(i) { G.tax = i; }
+export function trade(res, n, buy) {
+  if (!G.buildings.some(b => b.type === 'market')) return { ok: false, why: 'Build a Market first' };
+  const [bp, sp] = MARKET[res];
+  if (buy) { if (G.res.silver < bp * n) return { ok: false, why: 'Not enough silver' }; G.res.silver -= bp * n; G.res[res] += n; }
+  else { if (G.res[res] < n) return { ok: false, why: 'Not enough ' + res }; G.res[res] -= n; G.res.silver += sp * n; }
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- raids
+export function geltCost() { return Math.round((30 + G.raid.wave * 22) * Math.pow(1.45, G.raid.gelt)); }
+export function payDanegeld() {
+  const r = G.raid; if (r.state !== 'warned') return { ok: false, why: 'No raid coming' };
+  const c = geltCost(); if (G.res.silver < c) return { ok: false, why: `You need ${c} silver` };
+  G.res.silver -= c; r.gelt++; r.greed *= 1.3; r.state = 'calm'; r.plan = null; r.nextMonth = G.month + raidGap();
+  toast(pick(SILLY.danegeld), 'gold', 7); emit('raid', 'paid');
+  return { ok: true };
+}
+function raidGap() { return G.raid.wave < 3 ? 4 : G.raid.wave < 8 ? 3 : 2; }
+export function planRaid(wave = G.raid.wave, greed = G.raid.greed) {
+  let P = (3 + 2.3 * Math.pow(wave, 1.15)) * greed;
+  const list = [];
+  if (wave > 0 && (wave + 1) % 5 === 0) { list.push('guthrum'); P -= 6; }
+  const hasStone = G.buildings.some(b => b.type === 'stonewall' || b.type === 'stonegate' || b.type === 'woodgate');
+  if (wave >= 4 && hasStone) { const n = 1 + Math.floor((wave - 4) / 4); for (let i = 0; i < n; i++) { list.push('ram'); P -= 3; } }
+  while (P > 0.5) {
+    const roll = Math.random(); let k = 'raider';
+    if (wave >= 2 && roll < 0.25) k = 'danearcher'; else if (wave >= 4 && roll < 0.42) k = 'berserker';
+    list.push(k); P -= U[k].power;
+  }
+  const useRiver = G.map.landing.length && wave > 0 && Math.random() < 0.5;
+  return { list, src: useRiver ? 'river' : 'land', entry: Math.floor(Math.random() * Math.max(1, G.map.entries.length)) };
+}
+function warnRaid() {
+  const r = G.raid; r.plan = planRaid(); r.state = 'warned';
+  const n = r.plan.list.length;
+  const where = r.plan.src === 'river' ? 'Longships sighted on the river!' : 'Danes marching on the road!';
+  toast(`${where} About ${n} Danes arrive next month. Get ready, or pay ${geltCost()} silver of Danegeld.`, 'warn', 10);
+  emit('raid', 'warned');
+}
+export function launchRaid(plan = G.raid.plan) {
+  const r = G.raid; r.state = 'active'; r.startT = G.time;
+  if (plan.src === 'river' && G.map.landing.length) {
+    const land = G.map.landing[(Math.random() * G.map.landing.length) | 0];
+    const per = 8; for (let i = 0; i < plan.list.length; i += per) spawnShip(plan.list.slice(i, i + per), land, i / per);
+  } else {
+    const e = G.map.entries[plan.entry % G.map.entries.length] || [0, 0];
+    plan.list.forEach((k, i) => G.fx.push({ k: 'spawn', unit: k, x: e[0] + 0.5, y: e[1] + 0.5, t: -i * 0.6, ttl: 0 }));
+  }
+  if (!plan.quiet) toast(plan.src === 'river' ? 'The longships are rowing up the river!' : 'The Danes are here!', 'danger', 6);
+  emit('raid', 'launched');
+}
+function spawnShip(cargo, land, k) {
+  const rv = G.map.river; if (!rv.length) return;
+  // nearest river point to the landing spot
+  let ni = 0, nd = Infinity; rv.forEach((p, i) => { const d = Math.hypot(p[0] - land[0], p[1] - land[1]); if (d < nd) { nd = d; ni = i; } });
+  const fromStart = Math.random() < 0.5;
+  const path = fromStart ? rv.slice(0, ni + 1) : rv.slice(ni).reverse();
+  G.ships.push({ id: G.nextId++, x: path[0][0] - (fromStart ? 3 + k * 2 : -3 - k * 2), y: path[0][1], path, pi: 0, cargo: [...cargo], land, state: 'row', t: 0, hp: 400, face: 'se', flip: false });
+}
+function endRaid() {
+  const r = G.raid; r.state = 'calm'; r.wave++; r.survived++; G.stats.raids++;
+  const loot = 10 + r.wave * 8; G.res.silver += loot;
+  G.popularity = Math.min(100, G.popularity + 4);
+  r.nextMonth = G.month + raidGap();
+  toast(`${pick(SILLY.victory)} +${loot} silver of plunder recovered, +4 popularity.`, 'good', 8);
+  emit('raid', 'won');
+}
+
+// ---------------------------------------------------------------- monthly economy
+function monthTick() {
+  G.month++;
+  const pop = peasants().length;
+  let rIdx = G.ration; const need = pop * RATIONS[rIdx].eat;
+  if (G.res.food < need) { // not enough bread: drop to the ration we can afford
+    while (rIdx > 0 && G.res.food < pop * RATIONS[rIdx].eat) rIdx--;
+  }
+  G.res.food = Math.max(0, G.res.food - pop * RATIONS[rIdx].eat);
+  const tx = TAXES[G.tax]; let taxPop = tx.pop;
+  const taxAmt = Math.round(pop * tx.rate);
+  if (taxAmt < 0 && G.res.silver < -taxAmt) { G.tax = 1; taxPop = TAXES[1].pop; toast("Out of silver for gifts! Taxes set to none.", 'warn'); }
+  else G.res.silver += taxAmt;
+  const ales = G.buildings.filter(b => b.type === 'alehouse').length;
+  let aleBonus = 0;
+  if (ales && pop) {
+    const served = Math.min(pop, ales * 15), needAle = Math.ceil(served / 6);
+    const got = Math.min(G.res.ale, needAle); G.res.ale -= got;
+    aleBonus = Math.round(4 * (served / pop) * (needAle ? got / needAle : 0));
+  }
+  const churches = G.buildings.filter(b => b.type === 'church').length;
+  const churchBonus = pop ? Math.round(3 * Math.min(1, churches * 25 / pop)) : 0;
+  const crowd = pop > housing() ? -2 : 0;
+  let ev = 0; let evText = null;
+  if (G.mode !== 'scenario' || G.scen?.events) {
+    if (Math.random() < 0.22) {
+      const e = pick(SILLY.events); evText = e.t;
+      if (e.pop) ev = e.pop; if (e.silver) G.res.silver += e.silver;
+      if (e.food) G.res.food = Math.max(0, Math.round(e.food < 1 && e.food > -1 ? G.res.food * (1 + e.food) : G.res.food + e.food));
+      toast(e.t, 'event', 7);
+    }
+  }
+  const delta = RATIONS[rIdx].pop + taxPop + aleBonus + churchBonus + crowd + ev;
+  G.popLog = [
+    ['Bread: ' + RATIONS[rIdx].name, RATIONS[rIdx].pop], ['Tax: ' + tx.name, taxPop], ['Ale', aleBonus], ['Church', churchBonus],
+    ...(crowd ? [['Overcrowded', crowd]] : []), ...(ev ? [['Event', ev]] : []),
+  ];
+  G.popDelta = delta;
+  G.popularity = Math.max(0, Math.min(100, G.popularity + delta));
+  if (rIdx !== G.ration) toast('Not enough bread in the granary! People got ' + RATIONS[rIdx].name.toLowerCase() + '.', 'warn');
+  emit('month');
+  // raid director
+  if (G.scen?.monthTick) G.scen.monthTick(G);
+  if (G.mode === 'endless' || G.scen?.raids) {
+    const r = G.raid;
+    if (r.state === 'calm' && G.month >= r.nextMonth - 1) warnRaid();
+    else if (r.state === 'warned' && G.month >= r.nextMonth) launchRaid();
+  }
+}
+
+function gameOver(win, why) {
+  if (G.over) return; // only the first ending counts
+  G.over = { win, why, t: G.time }; G.paused = true; emit('over', G.over);
+}
+export { gameOver };
+
+// ---------------------------------------------------------------- the main step
+export function step(dtReal) {
+  if (!G.ready || G.paused || G.over) return;
+  const dt = Math.min(0.1, dtReal) * G.speed;
+  let left = dt;
+  while (left > 0) { const h = Math.min(0.05, left); sub(h); left -= h; }
+}
+
+function sub(dt) {
+  G.time += dt; G.monthT += dt;
+  if (G.monthT >= MONTH_SECS) { G.monthT -= MONTH_SECS; monthTick(); }
+  if (G.flowDirty) { rebuildFlow(); G.flowDirty = false; }
+  population(dt);
+  if ((G.scanT -= dt) <= 0) { G.scanT = 1; assignJobs(); }
+  for (const u of G.units) unitStep(u, dt);
+  for (const s of G.ships) shipStep(s, dt);
+  shotsStep(dt);
+  fxStep(dt);
+  // cleanup corpses
+  for (let i = G.units.length - 1; i >= 0; i--) { const u = G.units[i]; if (u.dead && (u.deadT += dt) > 8) { G.units.splice(i, 1); G.umap.delete(u.id); } }
+  // heal buildings when no Danes are about
+  const anyDanes = G.units.some(u => u.side === 1 && !u.dead);
+  if (!anyDanes) for (const b of G.buildings) if (b.hp < b.maxhp) { b.hp = Math.min(b.maxhp, b.hp + b.maxhp * 0.02 * dt); if (b.hp > b.maxhp * 0.6) b.fire = 0; }
+  if (G.raid.state === 'active' && !anyDanes && !G.ships.some(s => s.cargo.length) && !G.fx.some(f => f.k === 'spawn') && G.time - G.raid.startT > 3) {
+    if (G.mode === 'endless' || G.scen?.raids) endRaid(); else { G.raid.state = 'calm'; emit('raid', 'won'); }
+    for (const s of G.ships) s.state = 'leave';
+  }
+  // Alfred comes back after a nap (endless)
+  if (G.alfredBack && G.time > G.alfredBack) {
+    G.alfredBack = 0; const h = G.buildings.find(b => b.type === 'hall');
+    if (h) { spawnUnit('alfred', h.x + 1.5, h.y + h.h + 1); toast('King Alfred is back! "I was just resting my eyes."', 'good'); }
+  }
+  if (G.scen?.tick) G.scen.tick(G, dt);
+}
+
+function population(dt) {
+  if (G.opt.noEconomy) return;
+  const ps = peasants(); const cap = housing(); const cf = G.buildings.find(b => b.type === 'campfire'); if (!cf) return;
+  if (G.popularity >= 50 && ps.length < cap) {
+    G.arriveT += dt;
+    const every = Math.max(2, 7 - (G.popularity - 50) / 9);
+    if (G.arriveT > every) {
+      G.arriveT = 0;
+      const e = G.map.entries[(Math.random() * G.map.entries.length) | 0] || [cf.x, cf.y + 6];
+      const sx = cf.x + 0.5 + (e[0] - cf.x) * 0.15, sy = cf.y + 0.5 + (e[1] - cf.y) * 0.15;
+      const u = spawnUnit(Math.random() < 0.5 ? 'peasant' : 'peasant2', sx, sy);
+      goTo(u, cf.x, cf.y); if (Math.random() < 0.25) toast(pick(SILLY.arrive), 'event', 4);
+      emit('arrive', u);
+    }
+  } else G.arriveT = 0;
+  if (G.popularity < 50 && ps.length > 0) {
+    G.leaveT += dt;
+    if (G.leaveT > 3 + G.popularity / 8) {
+      G.leaveT = 0;
+      const u = ps.find(p => p.role === 'idle') || ps[ps.length - 1];
+      if (u.home) { const b = G.bmap.get(u.home); if (b) b.worker = null; }
+      killQuiet(u); G.fx.push({ k: 'poof', x: u.x, y: u.y, t: 0, ttl: 1 });
+      if (Math.random() < 0.4) toast(pick(SILLY.leave), 'warn', 4);
+    }
+  } else G.leaveT = 0;
+}
+
+function assignJobs() {
+  for (const b of G.buildings) {
+    const d = B[b.type]; if (!d.job || b.dane) continue;
+    if (b.worker) { const w = G.umap.get(b.worker); if (w && !w.dead) continue; b.worker = null; }
+    const idle = G.units.filter(u => !u.dead && u.role === 'idle' && !u.leaving);
+    if (!idle.length) return;
+    const u = idle.reduce((a, c) => (Math.hypot(a.x - b.x, a.y - b.y) < Math.hypot(c.x - b.x, c.y - b.y) ? a : c));
+    u.role = 'worker'; u.home = b.id; b.worker = u.id; u.job = { s: 'toWork', t: 0 };
+    const [ax, ay] = approach(b, u); goTo(u, ax, ay);
+  }
+}
+
+// ---------------------------------------------------------------- movement + combat
+function moveAlong(u, dt) {
+  if (!u.path.length) return false;
+  const d = U[u.kind]; let sp = d.speed;
+  const t = G.map.ter[idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0))];
+  if (t === T.MARSH) sp *= 0.6; else if (t === T.ROAD) sp *= 1.15;
+  const [px, py] = u.path[0]; const dx = px - u.x, dy = py - u.y, dist = Math.hypot(dx, dy);
+  const st = sp * dt;
+  if (dist <= st) { u.x = px; u.y = py; u.path.shift(); }
+  else { u.x += dx / dist * st; u.y += dy / dist * st; }
+  face(u, dx, dy); u.anim = 'walk';
+  return true;
+}
+function face(u, dx, dy) { // world dir -> screen dir; 'se' = down-right, 'ne' = up-right
+  const sx = dx - dy, sy = dx + dy; if (Math.abs(sx) + Math.abs(sy) < 1e-4) return;
+  u.face = sy >= 0 ? 'se' : 'ne'; u.flip = sx < 0;
+}
+function elevAt(x, y) {
+  const b = bAt(x | 0, y | 0); if (!b || b.dane) return 0; const d = B[b.type];
+  return (d.wall || d.gate || d.tower) ? d.elev : 0;
+}
+function alfredNear(u) { return G.units.some(a => a.kind === 'alfred' && !a.dead && D(a, u) < 3.2); }
+
+function hitUnit(att, tgt, dmg) {
+  if (tgt.dead) return;
+  let k = dmg;
+  if (att.side === 0 && alfredNear(att)) k *= 1.25;
+  if (tgt.z > 0.5) { const b = bAt(tgt.x | 0, tgt.y | 0); k *= b && B[b.type].tower ? 0.5 : 0.75; }
+  tgt.hp -= k; tgt.hitT = 0.15;
+  if (att.side === 1 && tgt.side === 0 && tgt.role !== 'troop') raiseAlarm(tgt.x, tgt.y);
+  if (tgt.side === 1 && !tgt.target && !U[tgt.kind].ram) tgt.target = att.id;
+  if (tgt.hp <= 0) killUnit(tgt, att);
+}
+export function killUnit(u, by) {
+  if (u.dead) return; u.dead = true; u.deadT = 0; u.anim = 'die'; u.at = 0; G.sel.delete(u.id);
+  if (u.home) { const b = G.bmap.get(u.home); if (b && b.worker === u.id) b.worker = null; }
+  if (u.side === 1) { G.stats.kills++; if (u.kind === 'guthrum') toast('Guthrum has fallen! (He gets better. He always does.)', 'good'); }
+  else { G.stats.lost++; if (u.kind === 'alfred') {
+    if (G.mode === 'endless') { G.alfredBack = G.time + 60; toast('King Alfred is wounded and carried off for a lie-down. Back in a minute!', 'danger'); }
+  } }
+  emit('death', u);
+}
+function raiseAlarm(x, y) { G.alarm = { x, y, t: G.time }; }
+function hitBuilding(att, b, dmg) {
+  b.hp -= dmg; b.hitT = 0.2;
+  if (att.side === 1 && !b.dane) raiseAlarm(b.x + b.w / 2, b.y + b.h / 2);
+  if (b.hp < b.maxhp * 0.5 && !isDefense(b)) b.fire = 1;
+  if (b.hp <= 0) { if (b.type === 'campfire' || b.type === 'hearth') { b.hp = b.maxhp; return; } removeBuilding(b); }
+}
+function shoot(att, tgt, dmg) {
+  const dist = D(att, tgt);
+  G.shots.push({ x: att.x, y: att.y, z: att.z + 0.55, tx: tgt.x, ty: tgt.y, tz: tgt.z + 0.4, t: 0, dur: 0.25 + dist * 0.09,
+    target: tgt.id, att: att.id, dmg, side: att.side, miss: Math.random() < 0.12 });
+}
+function shotsStep(dt) {
+  for (let i = G.shots.length - 1; i >= 0; i--) {
+    const s = G.shots[i]; s.t += dt;
+    if (s.t >= s.dur) {
+      G.shots.splice(i, 1);
+      const tg = G.umap.get(s.target), at = G.umap.get(s.att);
+      if (tg && !tg.dead && !s.miss && Math.hypot(tg.x - s.tx, tg.y - s.ty) < 1.2) hitUnit(at || { side: s.side, x: s.x, y: s.y }, tg, s.dmg);
+      else G.fx.push({ k: 'arrow', x: s.tx + (Math.random() - 0.5) * 0.5, y: s.ty + (Math.random() - 0.5) * 0.5, t: 0, ttl: 4 });
+    }
+  }
+}
+
+function nearestEnemy(u, range, groundOnly) {
+  let best = null, bd = range;
+  for (const o of G.units) {
+    if (o.dead || o.side === u.side || o.hidden) continue;
+    if (groundOnly && o.z > 0.5) continue;
+    if (U[o.kind].ram && U[u.kind].range <= 1 && u.side === 0 && false) continue;
+    const d = D(u, o); if (d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+
+function unitStep(u, dt) {
+  u.at += dt; if (u.hitT) u.hitT = Math.max(0, u.hitT - dt);
+  if (u.dead) return;
+  u.cd = Math.max(0, u.cd - dt);
+  u.zT = u.side === 0 && !u.hidden ? elevAt(u.x, u.y) : 0;
+  u.z += (u.zT - u.z) * Math.min(1, dt * 8);
+  if (u.role === 'scen') return;
+  if (u.side === 1) return daneStep(u, dt);
+  if (u.role === 'troop') return troopStep(u, dt);
+  return peasantStep(u, dt);
+}
+
+function setAnim(u, a) { if (u.anim !== a) { u.anim = a; u.at = 0; } }
+
+function meleeOrShoot(u, tgt, dt) {
+  const d = U[u.kind]; const dist = D(u, tgt);
+  const range = d.range > 1 ? d.range + (u.z > 0.5 ? (u.z > 1.8 ? 3 : 2) : 0) : 1.15 + (u.z > 0.5 ? 0.3 : 0);
+  face(u, tgt.x - u.x, tgt.y - u.y);
+  if (dist <= range) {
+    u.path = [];
+    if (u.cd <= 0) { u.cd = d.cd; setAnim(u, 'attack'); if (d.range > 1) shoot(u, tgt, d.dmg); else hitUnit(u, tgt, d.dmg); emit('swing', u); }
+    else if (u.anim === 'attack' && u.at > 0.5) setAnim(u, 'idle');
+    return true;
+  }
+  return false;
+}
+
+function troopStep(u, dt) {
+  const d = U[u.kind];
+  u.thinkT -= dt;
+  let tgt = u.target ? G.umap.get(u.target) : null;
+  if (tgt && (tgt.dead || (tgt.side === u.side))) { tgt = null; u.target = null; if (u.state === 'fight') { u.state = 'idle'; u.ordered = false; } }
+  if (u.thinkT <= 0) {
+    u.thinkT = 0.35;
+    if (!tgt && u.state !== 'move') {
+      const r = d.range > 1 ? d.range + (u.z > 0.5 ? 3 : 0) : 5;
+      tgt = nearestEnemy(u, r, d.range <= 1 && u.z > 0.5 ? false : false);
+      if (tgt) { u.target = tgt.id; u.state = 'fight'; u.ordered = false; }
+    }
+    // the alarm: Danes are burning the town or cutting down peasants, so idle troops rush to help.
+    // Archers already up on a wall or tower stay put.
+    const A = G.alarm;
+    if (!tgt && u.state !== 'move' && A && G.time - A.t < 2 && !(d.range > 1 && u.z > 0.5) && Math.hypot(u.x - A.x, u.y - A.y) < 24) {
+      let best = null, bd = 8;
+      for (const o of G.units) { if (o.dead || o.side !== 1 || o.hidden) continue; const dd = Math.hypot(o.x - A.x, o.y - A.y); if (dd < bd) { bd = dd; best = o; } }
+      if (best) { tgt = best; u.target = best.id; u.state = 'fight'; u.ordered = true; }
+    }
+    // leash for auto-fights
+    if (tgt && !u.ordered && Math.hypot(u.x - u.guard[0], u.y - u.guard[1]) > 8) { u.target = null; tgt = null; u.state = 'move'; goTo(u, u.guard[0] | 0, u.guard[1] | 0); }
+  }
+  if (tgt) {
+    if (meleeOrShoot(u, tgt, dt)) return;
+    if (d.range > 1 && !u.ordered && u.z > 0.5) { setAnim(u, 'idle'); return; } // archers on walls hold position
+    if (!u.path.length || (u.repath = (u.repath || 0) - dt) <= 0) { u.repath = 0.7; u.path = pathFor(u, tgt.x, tgt.y); if (!u.path.length) u.path = [[tgt.x, tgt.y]]; }
+    moveAlong(u, dt); return;
+  }
+  if (u.path.length) { moveAlong(u, dt); separate(u, dt); return; }
+  if (u.state === 'move') { u.state = 'idle'; u.ordered = false; }
+  if (u.anim !== 'attack' || u.at > 0.5) setAnim(u, 'idle');
+  separate(u, dt);
+}
+
+function separate(u, dt) {
+  for (const o of G.units) {
+    if (o === u || o.dead || o.hidden || o.side !== u.side) continue;
+    const dx = u.x - o.x, dy = u.y - o.y, d2 = dx * dx + dy * dy;
+    if (d2 < 0.12 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.35 - d) * dt * 2; const nx = u.x + dx / d * push, ny = u.y + dy / d * push;
+      const c = u.side === 1 ? costDane : costSaxon; if (c(idx(Math.min(G.W - 1, Math.max(0, nx | 0)), Math.min(G.H - 1, Math.max(0, ny | 0)))) < 5) { u.x = nx; u.y = ny; } }
+  }
+}
+
+// ---------------------------------------------------------------- peasants at work
+const STORE_OF = { food: 'granary' };
+function peasantStep(u, dt) {
+  if (u.role === 'idle') {
+    // flee from nearby Danes to the hall
+    const threat = nearestEnemy(u, 3, true);
+    if (threat) { const h = G.buildings.find(b => b.type === 'hall'); if (h && !u.path.length) { const [ax, ay] = approach(h, u); goTo(u, ax, ay); } }
+    if (moveAlong(u, dt)) return;
+    setAnim(u, 'idle'); u.hidden = false;
+    const cf = G.buildings.find(b => b.type === 'campfire');
+    if (cf && (u.wanderT = (u.wanderT ?? Math.random() * 4) - dt) <= 0) {
+      u.wanderT = 3 + Math.random() * 5;
+      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.6;
+      const x = Math.floor(cf.x + 0.5 + Math.cos(a) * r), y = Math.floor(cf.y + 0.5 + Math.sin(a) * r);
+      if (x >= 0 && y >= 0 && x < G.W && y < G.H && costSaxon(idx(x, y)) < 5) u.path = [[x + 0.3 + Math.random() * 0.4, y + 0.3 + Math.random() * 0.4]];
+    }
+    return;
+  }
+  const b = G.bmap.get(u.home); if (!b) return jobless(u);
+  const d = B[b.type]; const j = u.job;
+  // drop everything and hide in the hall's direction when Danes are very close
+  const threat = nearestEnemy(u, 2.2, true);
+  if (threat && u.state !== 'flee') { u.state = 'flee'; u.hidden = false; const h = G.buildings.find(x => x.type === 'hall'); if (h) { const [ax, ay] = approach(h, u); goTo(u, ax, ay); } }
+  if (u.state === 'flee') { if (moveAlong(u, dt)) return; if (!nearestEnemy(u, 5, true)) { u.state = 'work'; j.s = 'toWork'; const [ax, ay] = approach(b, u); goTo(u, ax, ay); } else setAnim(u, 'idle'); return; }
+  if (moveAlong(u, dt)) { u.hidden = false; return; }
+  j.t += dt;
+  switch (j.s) {
+    case 'toWork': {
+      j.t = 0; b.status = null;
+      if (d.job === 'wood') { const tr = findTree(b); if (!tr) { b.status = 'No trees nearby!'; setAnim(u, 'idle'); u.hidden = true; return; }
+        j.tree = tr; j.s = 'toTree'; goTo(u, tr % G.W, (tr / G.W) | 0); return; }
+      if (d.job === 'brew') { if (G.res.barley < 2) { b.status = 'Needs barley'; u.hidden = true; return; } G.res.barley -= 2; }
+      if (d.job === 'smith') { const need = SMITH[b.prod]; if (!afford(need)) { b.status = 'Needs ' + costText(need); u.hidden = true; return; } pay(need); }
+      j.s = 'work'; u.hidden = !(d.job === 'farm' || d.job === 'quarry'); return;
+    }
+    case 'toTree': { j.s = 'chop'; j.t = 0; setAnim(u, 'attack'); face(u, 0.5, 0.5); return; }
+    case 'chop': {
+      if (u.at > 0.9) u.at = 0; u.anim = 'attack';
+      if (j.t > 5) { const k = j.tree; if (G.map.tree[k]) { G.map.tree[k]--; if (!G.map.tree[k]) { G.map.ter[k] = T.GRASS; emit('terrain'); G.flowDirty = true; } }
+        u.carry = { res: 'wood', n: 4 }; toStore(u, 'stockpile'); }
+      return;
+    }
+    case 'work': {
+      const dur = { farm: 18, quarry: 14, brew: 14, smith: 15 }[d.job] || 15;
+      if (d.job === 'farm') { // wander around the field
+        if (!u.path.length && Math.random() < dt * 0.6) u.path = [[b.x + 0.4 + Math.random() * (b.w - 0.8), b.y + 0.4 + Math.random() * (b.h - 0.8)]];
+        else if (!u.path.length) { u.anim = 'attack'; if (u.at > 0.9) u.at = 0; }
+      } else if (d.job === 'quarry') { u.anim = 'attack'; if (u.at > 0.9) u.at = 0; }
+      if (j.t > dur) {
+        if (d.job === 'farm') u.carry = { res: d.out, n: d.out === 'food' ? 8 : 6 };
+        if (d.job === 'quarry') u.carry = { res: 'stone', n: 4 };
+        if (d.job === 'brew') u.carry = { res: 'ale', n: 3 };
+        if (d.job === 'smith') u.carry = { res: b.prod, n: 1 };
+        u.hidden = false; const [ax, ay] = approach(b, u); u.x = ax + 0.5; u.y = ay + 0.5;
+        toStore(u, STORE_OF[u.carry.res] || 'stockpile');
+      }
+      return;
+    }
+    case 'toStore': {
+      if (!j.store || !G.bmap.has(j.store)) { toStore(u, STORE_OF[u.carry?.res] || 'stockpile'); return; }
+      if (u.carry) { G.res[u.carry.res] += u.carry.n; G.fx.push({ k: 'float', text: `+${u.carry.n}`, res: u.carry.res, x: u.x, y: u.y, t: 0, ttl: 1.6 }); emit('deliver', u.carry); u.carry = null; }
+      if (d.job === 'wood' && j.tree != null && G.map.tree[j.tree]) { j.s = 'toTree'; goTo(u, j.tree % G.W, (j.tree / G.W) | 0); return; }
+      j.s = 'toWork'; const [ax, ay] = approach(b, u); goTo(u, ax, ay); return;
+    }
+    case 'wait': {
+      if (j.t > 2) toStore(u, j.want);
+      setAnim(u, 'idle'); return;
+    }
+  }
+}
+export const SMITH = { spears: { wood: 1 }, bows: { wood: 2 }, swords: { wood: 1, silver: 4 } };
+function toStore(u, type) {
+  const s = nearestB(u, b => b.type === type);
+  if (!s) { u.job.s = 'wait'; u.job.want = type; u.job.t = 0; const h = G.bmap.get(u.home); if (h) h.status = `Needs a ${B[type].name}!`; return; }
+  u.job.s = 'toStore'; u.job.store = s.id; const [ax, ay] = approach(s, u); goTo(u, ax, ay);
+}
+function findTree(b) {
+  let best = -1, bd = 15;
+  const cx = b.x + 0.5, cy = b.y + 0.5;
+  for (let y = Math.max(0, b.y - 14); y < Math.min(G.H, b.y + 15); y++) for (let x = Math.max(0, b.x - 14); x < Math.min(G.W, b.x + 15); x++) {
+    const k = idx(x, y); if (!G.map.tree[k] || G.map.struct[k] >= 0) continue;
+    const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d < bd) { bd = d; best = k; }
+  }
+  return best >= 0 ? best : null;
+}
+
+// ---------------------------------------------------------------- the Danes
+function rebuildFlow() {
+  const targets = [];
+  const goals = G.scen?.daneGoal ? G.scen.daneGoal(G) : G.buildings.filter(b => b.type === 'hall');
+  for (const b of goals) for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) targets.push(idx(b.x + i, b.y + j));
+  if (!targets.length) { G.flow = null; return; }
+  G.flow = flowField(G.map, targets, costDane);
+}
+function daneStep(u, dt) {
+  const d = U[u.kind];
+  if (u.fleeing) { // run for the boats / the map edge and vanish
+    if (!u.fleeTo) { const pts = [...G.map.entries, ...G.map.landing]; u.fleeTo = pts.reduce((a, b) => (Math.hypot(a[0] - u.x, a[1] - u.y) < Math.hypot(b[0] - u.x, b[1] - u.y) ? a : b), pts[0] || [0, 0]); u.path = pathFor(u, u.fleeTo[0], u.fleeTo[1]); }
+    if (!moveAlong(u, dt * 1.3) || Math.hypot(u.x - u.fleeTo[0] - 0.5, u.y - u.fleeTo[1] - 0.5) < 1) { killQuiet(u); G.fx.push({ k: 'poof', x: u.x, y: u.y, t: 0, ttl: 1 }); }
+    return;
+  }
+  u.thinkT -= dt;
+  let tgt = u.target ? G.umap.get(u.target) : null;
+  if (tgt && tgt.dead) { tgt = null; u.target = null; }
+  if (u.thinkT <= 0 && !d.ram) {
+    u.thinkT = 0.4;
+    const r = d.range > 1 ? d.range : 3.5;
+    const n = nearestEnemy(u, r, d.range <= 1);
+    if (n && (!tgt || D(u, n) < D(u, tgt) - 1)) { tgt = n; u.target = n.id; }
+    if (tgt && D(u, tgt) > 9) { tgt = null; u.target = null; }
+    if (tgt && d.range <= 1 && tgt.z > 0.5) { tgt = null; u.target = null; }
+  }
+  if (tgt) {
+    if (meleeOrShoot(u, tgt, dt)) return;
+    // chase in a straight line if the ground allows, else keep advancing
+    const dx = tgt.x - u.x, dy = tgt.y - u.y, dist = Math.hypot(dx, dy);
+    const nx = u.x + dx / dist * 0.6, ny = u.y + dy / dist * 0.6;
+    if (nx >= 0 && ny >= 0 && nx < G.W && ny < G.H && costDane(idx(nx | 0, ny | 0)) < 2) { u.path = [[tgt.x, tgt.y]]; moveAlong(u, dt); separate(u, dt); return; }
+    u.target = null;
+  }
+  // smashing a building?
+  if (u.tb) {
+    const b = G.bmap.get(u.tb);
+    if (!b) u.tb = null;
+    else {
+      const cx = Math.max(b.x, Math.min(b.x + b.w, u.x)), cy = Math.max(b.y, Math.min(b.y + b.h, u.y));
+      if (Math.hypot(cx - u.x, cy - u.y) < 0.75) {
+        face(u, cx - u.x, cy - u.y); u.path = [];
+        if (u.cd <= 0) { u.cd = d.cd; setAnim(u, 'attack'); hitBuilding(u, b, d.ram ? d.dmg : (d.range > 1 ? d.dmg * 0.6 : d.dmg)); emit('smash', u, b); }
+        else if (u.anim === 'attack' && u.at > 0.6) setAnim(u, 'idle');
+        return;
+      }
+      u.path = [[cx, cy]]; moveAlong(u, dt); return;
+    }
+  }
+  // follow the flow field toward the hall
+  if (!G.flow) { setAnim(u, 'idle'); return; }
+  const tx = Math.max(0, Math.min(G.W - 1, u.x | 0)), ty = Math.max(0, Math.min(G.H - 1, u.y | 0));
+  if (!u.path.length) {
+    let best = null, bd = G.flow[idx(tx, ty)];
+    for (const [dx, dy] of DIRS) {
+      const nx = tx + dx, ny = ty + dy; if (nx < 0 || ny < 0 || nx >= G.W || ny >= G.H) continue;
+      const v = G.flow[idx(nx, ny)]; if (v < bd) { bd = v; best = [nx, ny]; }
+    }
+    if (!best) { const b = bAt(tx, ty); if (b && !b.dane) u.tb = b.id; setAnim(u, 'idle'); return; }
+    const ob = bAt(best[0], best[1]);
+    if (ob && !ob.dane && !(B[ob.type].walk && !B[ob.type].wall)) { u.tb = ob.id; return; }
+    // plunder: sometimes stop to burn a building next to the path
+    if (!d.ram && Math.random() < 0.02) {
+      for (const [dx, dy] of DIRS) { const pb = bAt(tx + dx, ty + dy); if (pb && !pb.dane && !isDefense(pb) && pb.type !== 'campfire') { u.tb = pb.id; return; } }
+    }
+    u.path = [[best[0] + 0.3 + Math.random() * 0.4, best[1] + 0.3 + Math.random() * 0.4]];
+  }
+  moveAlong(u, dt); separate(u, dt);
+}
+
+function shipStep(s, dt) {
+  s.t += dt;
+  if (s.state === 'row') {
+    const p = s.path[s.pi]; if (!p) { s.state = 'unload'; s.t = 0; return; }
+    const dx = p[0] - s.x, dy = p[1] - s.y, dist = Math.hypot(dx, dy), st = 2.2 * dt;
+    if (dist < st) { s.x = p[0]; s.y = p[1]; s.pi++; } else { s.x += dx / dist * st; s.y += dy / dist * st; }
+    const sx = dx - dy, sy = dx + dy; s.face = sy >= 0 ? 'se' : 'ne'; s.flip = sx < 0;
+  } else if (s.state === 'unload') {
+    if (s.cargo.length && s.t > 0.35) {
+      s.t = 0; const k = s.cargo.shift();
+      const u = spawnUnit(k, s.land[0] + 0.5 + (Math.random() - 0.5) * 0.6, s.land[1] + 0.5 + (Math.random() - 0.5) * 0.6);
+      G.fx.push({ k: 'splash', x: u.x, y: u.y, t: 0, ttl: 0.6 });
+    }
+  } else if (s.state === 'leave') {
+    const p = s.path[0]; const dx = p[0] - s.x, dy = p[1] - s.y, dist = Math.hypot(dx, dy);
+    if (dist < 0.5) { G.ships.splice(G.ships.indexOf(s), 1); return; }
+    s.x += dx / dist * 2.5 * dt; s.y += dy / dist * 2.5 * dt;
+    const sx = dx - dy, sy = dx + dy; s.face = sy >= 0 ? 'se' : 'ne'; s.flip = sx < 0;
+  }
+}
+
+function fxStep(dt) {
+  for (let i = G.fx.length - 1; i >= 0; i--) {
+    const f = G.fx[i]; f.t += dt;
+    if (f.k === 'spawn') { if (f.t >= 0) { spawnUnit(f.unit, f.x + (Math.random() - 0.5), f.y + (Math.random() - 0.5)); G.fx.splice(i, 1); } continue; }
+    if (f.t > f.ttl) G.fx.splice(i, 1);
+  }
+}
+
+// ---------------------------------------------------------------- save / load
+export function snapshot() {
+  const m = G.map;
+  return JSON.stringify({
+    v: 1, opt: { ...G.opt, map: undefined, setup: undefined, scen: undefined },
+    mode: G.mode, burh: G.burh, time: G.time, month: G.month, monthT: G.monthT, year: G.year,
+    alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault,
+    res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId,
+    ter: Array.from(m.ter).join(''), tree: Array.from(m.tree).join(''), rock: Array.from(m.rock).join(''),
+    buildings: G.buildings.map(b => ({ ...b, worker: null })),
+    units: G.units.filter(u => !u.dead && u.side === 0).map(u => ({ id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, role: u.role === 'worker' ? 'idle' : u.role })),
+  });
+}
+export function restore(str) {
+  const s = JSON.parse(str); if (s.v !== 1) return false;
+  newGame({ ...s.opt, noHall: true, peasants: 0, troops: {}, noAlfred: true });
+  const m = G.map;
+  for (let i = 0; i < m.ter.length; i++) { m.ter[i] = +s.ter[i]; m.tree[i] = +s.tree[i]; m.rock[i] = +s.rock[i]; }
+  Object.assign(G, { mode: s.mode, burh: s.burh, time: s.time, month: s.month, monthT: s.monthT, year: s.year, res: s.res,
+    popularity: s.popularity, ration: s.ration, tax: s.tax, popLog: s.popLog || [], raid: s.raid, stats: s.stats, nextId: s.nextId });
+  // Danes aren't saved, so a raid in progress comes back as a warning: same raid, next month (no free re-roll)
+  if (G.raid.state === 'active') { G.raid.state = 'warned'; G.raid.nextMonth = G.month + 1; }
+  if (s.smithDefault) G.smithDefault = s.smithDefault;
+  for (const b of s.buildings) { const nb = { ...b, worker: null }; G.buildings.push(nb); G.bmap.set(nb.id, nb);
+    for (let j = 0; j < nb.h; j++) for (let i = 0; i < nb.w; i++) m.struct[idx(nb.x + i, nb.y + j)] = nb.id; }
+  for (const u of s.units) { const nu = spawnUnit(u.kind, u.x, u.y); G.umap.delete(nu.id); nu.id = u.id; G.umap.set(nu.id, nu); nu.hp = u.hp; nu.role = u.role; }
+  if (s.mode === 'endless' && !G.units.some(u => u.kind === 'alfred')) G.alfredBack = G.time + (s.alfredLeft || 5); // he was mid lie-down
+  recomputeWalls(); G.flowDirty = true; emit('terrain'); emit('new');
+  return true;
+}

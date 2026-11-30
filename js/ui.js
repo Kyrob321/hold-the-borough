@@ -1,0 +1,282 @@
+// HUD, build dock, info panels and dialogs.
+import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense } from './game.js';
+import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS } from './data.js';
+import { thumb, has } from './assets.js';
+import { view, cam, centerOn, clampCam, drawMinimap, minimapToWorld, toScreen } from './render.js';
+import { setTool, tool, place } from './input.js';
+import { sfx, S, setMusic, setSfx } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v != null) e.setAttribute(k, v); } for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+export { h, $ };
+const ICON_FALLBACK = { wood: '🪵', stone: '🪨', food: '🍞', barley: '🌾', ale: '🍺', spears: '🔱', bows: '🏹', swords: '🗡', silver: '🪙' };
+export function resIcon(id, size = 22) { return has('i_' + id) ? thumb('i_' + id, size, 1) : h('span', { style: `font-size:${size * 0.75}px` }, ICON_FALLBACK[id]); }
+
+let curCat = 'industry'; const chips = {};
+export const hooks = { menu: null, help: null }; // set by main.js
+
+export function initUI() {
+  // panels under the top bar follow its real height (it wraps to more rows on phones)
+  const topH = () => document.documentElement.style.setProperty('--top-h', $('top').offsetHeight + 'px');
+  if (window.ResizeObserver) new ResizeObserver(topH).observe($('top')); topH();
+  // resource chips
+  const rb = $('resbar'); rb.innerHTML = '';
+  for (const r of RES) { const c = h('span', { class: 'chip', title: r.name }, resIcon(r.id), h('b', {}, '0')); chips[r.id] = c; rb.append(c); }
+  // tabs
+  const tabs = $('tabs'); tabs.innerHTML = '';
+  for (const c of CATS) tabs.append(h('button', { class: 'tab' + (c.id === curCat ? ' on' : ''), 'data-cat': c.id, onclick: () => { curCat = c.id; sfx('click'); buildCards(); } }, thumb(c.icon, 22, 0), c.name));
+  buildCards();
+  // speed
+  $('speed').querySelectorAll('button').forEach(b => b.onclick = () => { setSpeed(+b.dataset.s); sfx('click'); });
+  on('speed', (s) => setSpeed(s));
+  on('togglePause', () => setSpeed(G.paused ? (G.speedPrev || 1) : 0));
+  $('menuBtn').onclick = () => hooks.menu && hooks.menu();
+  $('helpBtn').onclick = () => hooks.help && hooks.help();
+  $('popBtn').onclick = () => openReeve();
+  $('reeveBtn').onclick = () => openReeve();
+  $('troopsBtn').onclick = () => {
+    const ts = troops(); G.sel.clear(); ts.forEach(t => G.sel.add(t.id)); view.selB = null; setTool(null); emit('select'); sfx('click');
+    if (!ts.length) toast('You have no troops. Build a Muster Ground (Army tab) to call up the fyrd.', 'warn');
+  };
+  $('demoBtn').onclick = () => { setTool(tool.kind === 'demolish' ? null : 'demolish'); sfx('click'); };
+  $('geltBtn').onclick = () => { const r = payDanegeld(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); };
+  $('modalX').onclick = () => { if (!modalLocked) closeModal(); };
+  $('modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal' && !modalLocked) closeModal(); });
+  $('placeOk').onclick = () => { place(); };
+  $('placeCancel').onclick = () => { setTool(null); };
+  // minimap
+  const mini = $('mini');
+  const miniGo = (e) => { const r = mini.getBoundingClientRect(); const [x, y] = minimapToWorld(mini, e.clientX - r.left, e.clientY - r.top); centerOn(x, y); clampCam(); };
+  mini.addEventListener('pointerdown', (e) => { mini.setPointerCapture(e.pointerId); miniGo(e); mini._drag = true; });
+  mini.addEventListener('pointermove', (e) => { if (mini._drag) miniGo(e); });
+  mini.addEventListener('pointerup', () => { mini._drag = false; });
+  // events
+  on('toast', showToast);
+  on('select', refreshInfo);
+  on('inspect', (u) => showUnitInfo(u));
+  on('tool', () => { refreshTool(); });
+  on('ghost', (g) => { $('confirmPlace').hidden = !g; positionConfirm(); });
+  on('placed', (r) => {
+    if (r.n) { sfx('build'); if (B[r.type].drag) toast(`Built ${r.n} × ${B[r.type].name}`, 'info', 2); }
+    else if (r.why) { sfx('deny'); toast(r.why, 'warn', 3); }
+    $('confirmPlace').hidden = true; buildCards();
+  });
+  on('askDemolish', (b) => {
+    if (B[b.type].fixed) { toast("You can't knock that down.", 'warn'); return; }
+    if (!isDefense(b) && pendingDemo !== b.id) { pendingDemo = b.id; view.selB = b.id; toast(`Tap the ${B[b.type].name} again to knock it down.`, 'warn', 3); return; }
+    pendingDemo = null; demolish(b); sfx('smash'); toast(`${B[b.type].name} knocked down (half the cost back).`, 'info', 3); refreshInfo();
+  });
+  on('recruit', () => sfx('recruit'));
+  on('raid', (k) => { if (k === 'warned') sfx('horn'); if (k === 'won') sfx('victory'); updateRaid(); });
+  on('month', () => { sfx('month'); });
+}
+
+function setSpeed(s) {
+  if (s === 0) { if (!G.paused) G.speedPrev = G.speed || 1; G.paused = true; }
+  else { G.paused = false; G.speed = s; }
+  $('speed').querySelectorAll('button').forEach(b => b.classList.toggle('on', G.paused ? b.dataset.s === '0' : +b.dataset.s === G.speed));
+}
+export { setSpeed };
+
+function buildCards() {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.cat === curCat));
+  const cards = $('cards'); cards.innerHTML = '';
+  for (const [id, d] of Object.entries(B)) {
+    if (d.cat !== curCat) continue;
+    const spr = d.wall ? (d.wall === 'pal' ? 'w_pal_10' : 'w_stone_10') : d.gate ? `g_${d.gate}_x` : d.sprite;
+    const c = h('button', { class: 'card' + (tool.kind === 'build' && tool.type === id ? ' on' : '') + (afford(d.cost) ? '' : ' cant'), 'data-b': id,
+      onclick: () => { sfx('click'); if (tool.kind === 'build' && tool.type === id) setTool(null); else { setTool('build', id); showBuildInfo(id); } } },
+      thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, costText(d.cost)));
+    cards.append(c);
+  }
+  if (curCat === 'army') {
+    for (const k of ['spearman', 'archer', 'thegn']) {
+      const d = U[k];
+      cards.append(h('button', { class: 'card' + (afford(d.cost) ? '' : ' cant'), 'data-u': k, onclick: () => doRecruit(k) },
+        thumb(`u_${d.sprite}_se_idle0`, 54, 2), h('b', {}, 'Call ' + d.name.replace('Fyrd ', '')), h('small', {}, costText(d.cost) + ' + 1 idle')));
+    }
+  }
+}
+export { buildCards };
+function doRecruit(k) {
+  const r = recruit(k); if (!r.ok) { toast(r.why, 'warn', 3); sfx('deny'); } else { toast(`A ${U[k].name} joins the fyrd!`, 'good', 2); }
+  buildCards(); refreshInfo();
+}
+function refreshTool() {
+  buildCards();
+  $('demoBtn').classList.toggle('on', tool.kind === 'demolish');
+  if (tool.kind !== 'build') $('confirmPlace').hidden = true;
+  if (tool.kind === 'demolish') { toast('Tap a building to knock it down. Tap ⛏ again to stop.', 'info', 3); $('info').hidden = true; }
+  if (!tool.kind) refreshInfo();
+}
+function positionConfirm() {
+  const g = view.ghost; const el = $('confirmPlace'); if (!g || el.hidden) return;
+  const d = B[g.type]; const [sx, sy] = toScreen(g.x + d.w / 2, g.y + d.h);
+  el.style.left = Math.max(8, Math.min(cam.vw - 200, sx - 90)) + 'px'; el.style.top = Math.max(90, Math.min(cam.vh - 220, sy + 14)) + 'px';
+  el.style.position = 'absolute'; el.style.display = 'flex'; el.style.gap = '6px'; el.style.zIndex = 8;
+  $('placeOk').disabled = !g.ok; $('placeOk').title = g.why || '';
+}
+
+// ---------------------------------------------------------------- toasts
+function showToast({ text, kind, ttl }) {
+  const box = $('toasts'); const t = h('div', { class: 'toast ' + kind }, text); box.prepend(t);
+  while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 600); }, ttl * 1000);
+}
+
+// ---------------------------------------------------------------- per-frame HUD update
+let uiT = 0, lastRes = {};
+export function updateUI(dt) {
+  positionConfirm();
+  uiT -= dt; if (uiT > 0) return; uiT = 0.25;
+  if (!G.ready) return;
+  for (const r of RES) {
+    const v = Math.floor(G.res[r.id] || 0); const c = chips[r.id];
+    c.querySelector('b').textContent = v; c.classList.toggle('zero', v === 0);
+    if (lastRes[r.id] != null && v > lastRes[r.id]) { c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); }
+    lastRes[r.id] = v;
+  }
+  $('popVal').textContent = Math.round(G.popularity);
+  const pd = $('popDelta'); pd.textContent = G.popDelta ? (G.popDelta > 0 ? '+' : '') + G.popDelta : ''; pd.className = G.popDelta > 0 ? 'up' : G.popDelta < 0 ? 'down' : '';
+  $('heart').style.color = G.popularity >= 50 ? '#c33' : '#777';
+  $('people').textContent = `${peasants().length}/${housing()}`;
+  const mn = MONTHS[G.month % 12]; $('month').textContent = `${mn[0]} ${G.year + Math.floor(G.month / 12)}`; $('month').title = mn[1];
+  $('monthBar').style.width = (G.monthT / MONTH_SECS * 100) + '%';
+  updateRaid();
+  drawMinimap($('mini'));
+  if (!$('info').hidden && (infoT -= 0.25) <= 0) { infoT = 1; refreshInfo(true); }
+  // card affordability
+  document.querySelectorAll('.card[data-b]').forEach(c => c.classList.toggle('cant', !afford(B[c.dataset.b].cost)));
+  document.querySelectorAll('.card[data-u]').forEach(c => c.classList.toggle('cant', !afford(U[c.dataset.u].cost)));
+}
+let infoT = 0; let pendingDemo = null;
+
+function updateRaid() {
+  const r = G.raid, el = $('raidBanner');
+  const showWarn = r.state === 'warned', showActive = r.state === 'active' && G.units.some(u => u.side === 1 && !u.dead || false);
+  el.hidden = !(showWarn || showActive || G.scen?.banner);
+  el.classList.toggle('active', !!showActive);
+  $('guide').classList.toggle('raidpush', !el.hidden);
+  const scenTxt = G.scen?.banner ? G.scen.banner(G) : '';
+  if (scenTxt && !showWarn) { $('raidText').innerHTML = scenTxt; $('geltBtn').hidden = true; return; }
+  if (showWarn) {
+    const left = Math.max(0, (r.nextMonth - G.month - 1) * MONTH_SECS + (MONTH_SECS - G.monthT));
+    $('raidText').innerHTML = (scenTxt ? scenTxt + '<br>' : '') + `${r.plan.src === 'river' ? '⛵ Longships on the river!' : '🪓 Danes on the road!'} <b>${r.plan.list.length}</b> raiders in <b>${Math.ceil(left / G.speed)}s</b>`;
+    $('geltBtn').hidden = false; $('geltBtn').textContent = `Pay Danegeld: ${geltCost()} 🪙`; $('geltBtn').disabled = G.res.silver < geltCost();
+  } else if (showActive) {
+    $('raidText').innerHTML = `⚔ Raid ${r.wave + 1}: <b>${G.units.filter(u => u.side === 1 && !u.dead).length}</b> Danes left`; $('geltBtn').hidden = true;
+  }
+}
+
+// ---------------------------------------------------------------- info panel
+function panel(...kids) {
+  const el = $('info'); el.innerHTML = ''; el.hidden = false; el.classList.remove('hint');
+  el.append(h('button', { class: 'close', onclick: () => { G.sel.clear(); view.selB = null; el.hidden = true; emit('select'); } }, '✕'), ...kids.filter(k => k != null && k !== false));
+}
+function showBuildInfo(id) {
+  const d = B[id];
+  panel(h('h3', {}, d.name), h('p', {}, d.desc), h('p', {}, h('b', {}, 'Cost: '), costText(d.cost)),
+    h('p', {}, h('i', {}, d.drag ? 'Drag across the map to draw a line of wall.' : (matchMedia('(pointer: coarse)').matches ? 'Tap the map to place it, then tap again (or ✓) to build.' : 'Click the map to build. Esc to stop.'))));
+  $('info').classList.add('hint'); // build hints never block clicks on the map
+}
+function refreshInfo(soft) {
+  if (tool.kind === 'build') { if (!soft) showBuildInfo(tool.type); return; }
+  if (G.sel.size) return showSelInfo();
+  const b = view.selB && G.bmap.get(view.selB);
+  if (b) return showBInfo(b);
+  if (!soft) $('info').hidden = true;
+}
+function showSelInfo() {
+  const us = [...G.sel].map(i => G.umap.get(i)).filter(u => u && !u.dead);
+  if (!us.length) { $('info').hidden = true; return; }
+  const counts = {}; us.forEach(u => counts[u.kind] = (counts[u.kind] || 0) + 1);
+  const hp = us.reduce((s, u) => s + u.hp, 0) / us.reduce((s, u) => s + u.maxhp, 0);
+  panel(h('h3', {}, us.length === 1 ? U[us[0].kind].name : `${us.length} troops`),
+    h('div', { class: 'hp' }, h('i', { style: `width:${hp * 100}%` })),
+    h('p', {}, Object.entries(counts).map(([k, n]) => `${n} × ${U[k].name}`).join(', ')),
+    us.length === 1 && U[us[0].kind].desc ? h('p', {}, h('i', {}, U[us[0].kind].desc)) : null,
+    h('p', {}, h('b', {}, 'Tap the ground '), 'to march there. ', h('b', {}, 'Tap a Dane '), 'to attack. ', h('b', {}, 'Tap a wall or tower '), 'to man it.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { orderStop(G.sel); sfx('click'); } }, 'Hold here'),
+      h('button', { class: 'btn small ghost', onclick: () => { G.sel.clear(); emit('select'); } }, 'Deselect')));
+}
+function showUnitInfo(u) {
+  const d = U[u.kind];
+  panel(h('h3', {}, d.name), h('div', { class: 'hp' }, h('i', { style: `width:${u.hp / u.maxhp * 100}%` })),
+    h('p', {}, u.side ? 'A Dane! Select your troops (⚔ Troops) and tap this raider to attack.' :
+      u.role === 'worker' ? `Working at the ${B[G.bmap.get(u.home)?.type]?.name || 'job'}.` : 'An idle peasant waiting at the campfire for work, or to be called up to the fyrd.'));
+}
+function showBInfo(b) {
+  const d = B[b.type]; const kids = [h('h3', {}, d.name)];
+  kids.push(h('div', { class: 'hp' }, h('i', { style: `width:${b.hp / b.maxhp * 100}%` })));
+  kids.push(h('p', {}, d.desc));
+  if (d.job) {
+    const w = b.worker && G.umap.get(b.worker);
+    kids.push(h('p', {}, h('b', {}, 'Worker: '), w ? 'on the job' : 'waiting for an idle peasant (needs more people)'));
+    if (b.status) kids.push(h('p', {}, h('b', {}, '⚠ '), b.status));
+  }
+  if (b.type === 'smithy') {
+    kids.push(h('p', {}, h('b', {}, 'Make:')));
+    kids.push(h('div', { class: 'opts' }, ...['spears', 'bows', 'swords'].map(p => h('button', { class: 'opt' + (b.prod === p ? ' on' : ''), onclick: () => { b.prod = p; G.smithDefault = p; sfx('click'); showBInfo(b); } },
+      p[0].toUpperCase() + p.slice(1), h('small', {}, costText(SMITH[p]))))));
+  }
+  if (b.type === 'muster') {
+    const idle = G.units.filter(u => !u.dead && u.role === 'idle').length;
+    kids.push(h('p', {}, `Idle peasants at the campfire: `, h('b', {}, idle)));
+    kids.push(h('div', { class: 'row' }, ...['spearman', 'archer', 'thegn'].map(k => h('button', { class: 'btn small rbtn', onclick: () => doRecruit(k), disabled: !afford(U[k].cost) || !idle ? '' : null },
+      thumb(`u_${U[k].sprite}_se_idle0`, 30, 0), h('span', {}, U[k].name, h('small', {}, costText(U[k].cost)))))));
+  }
+  if (b.type === 'market') kids.push(h('div', { class: 'row' }, h('button', { class: 'btn small gold', onclick: openMarket }, 'Open the market')));
+  if (b.type === 'stockpile') kids.push(h('p', {}, ['wood', 'stone', 'barley', 'ale', 'spears', 'bows', 'swords'].map(k => `${k} ${Math.floor(G.res[k])}`).join(' · ')));
+  if (b.type === 'granary') { const pop = peasants().length; const eat = pop * RATIONS[G.ration].eat; kids.push(h('p', {}, `Bread: ${Math.floor(G.res.food)}. Your ${pop} people eat ${eat} a month${eat ? ` (lasts about ${Math.floor(G.res.food / eat)} months)` : ''}.`)); }
+  if (b.type === 'hall') kids.push(h('p', {}, `${peasants().length} people, room for ${housing()}. ${troops().length} troops.`), h('div', { class: 'row' }, h('button', { class: 'btn small gold', onclick: openReeve }, "Reeve's table")));
+  if (b.type === 'campfire') kids.push(h('p', {}, `Idle here: ${G.units.filter(u => !u.dead && u.role === 'idle').length}. New folk only come when popularity is 50 or more and there is room in houses.`));
+  if (!d.fixed) kids.push(h('div', { class: 'row' }, h('button', { class: 'btn small red', onclick: () => { demolish(b); sfx('smash'); view.selB = null; $('info').hidden = true; } }, 'Knock down (½ refund)')));
+  panel(...kids);
+}
+
+// ---------------------------------------------------------------- dialogs
+// openModalWith({ onClose, locked }, ...kids): onClose runs however the dialog is closed; locked hides the ✕ and ignores taps outside.
+let modalOnClose = null, modalLocked = false;
+export function openModalWith(o, ...kids) {
+  $('modalBody').innerHTML = ''; $('modalBody').append(...kids.filter(k => k != null && k !== false)); $('modal').hidden = false;
+  modalOnClose = o.onClose || null; modalLocked = !!o.locked; $('modalX').hidden = modalLocked; emit('modal', true);
+}
+export function openModal(...kids) { openModalWith({}, ...kids); }
+export function closeModal() {
+  $('modal').hidden = true; modalLocked = false; $('modalX').hidden = false;
+  const f = modalOnClose; modalOnClose = null; emit('modal', false); if (f) f();
+}
+
+export function openReeve() {
+  sfx('click'); G._reeveOpened = true;
+  const pop = peasants().length;
+  const body = () => {
+    const ration = h('div', { class: 'opts' }, ...RATIONS.map((r, i) => h('button', { class: 'opt' + (G.ration === i ? ' on' : ''), onclick: () => { setRation(i); sfx('click'); openReeve(); } },
+      r.name, h('small', {}, `eats ${Math.ceil(pop * r.eat)}/mo · ${r.pop > 0 ? '+' : ''}${r.pop} ♥`))));
+    const tax = h('div', { class: 'opts' }, ...TAXES.map((t, i) => h('button', { class: 'opt' + (G.tax === i ? ' on' : ''), onclick: () => { setTax(i); sfx('click'); openReeve(); } },
+      t.name, h('small', {}, `${t.rate < 0 ? 'pay ' : ''}${Math.abs(Math.round(pop * t.rate))} 🪙/mo · ${t.pop > 0 ? '+' : ''}${t.pop} ♥`))));
+    const rows = (G.popLog.length ? G.popLog : [['(next month)', 0]]).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', { class: v > 0 ? 'pos' : v < 0 ? 'neg' : '' }, (v > 0 ? '+' : '') + v)));
+    return [h('h2', {}, "The Reeve's Table"),
+      h('p', {}, 'Popularity is ', h('b', {}, Math.round(G.popularity)), '. At 50 or more new folk arrive (if there are houses). Below 50, people pack up and leave!'),
+      h('h3', {}, `🍞 Bread rations (granary: ${Math.floor(G.res.food)})`), ration,
+      h('h3', {}, `🪙 Taxes (silver: ${Math.floor(G.res.silver)})`), tax,
+      h('h3', {}, 'Last month'), h('table', { class: 'factors' }, rows),
+      h('p', {}, h('small', {}, 'Ale from an alehouse adds up to +4, and churches up to +3 a month.'))];
+  };
+  openModal(...body());
+}
+
+export function openMarket() {
+  sfx('click');
+  const row = (k) => [h('span', {}, resIcon(k, 20)), h('b', {}, k), h('span', {}, Math.floor(G.res[k])),
+    h('button', { class: 'btn small', onclick: () => { const r = trade(k, 5, true); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); openMarket(); } }, `Buy 5 (${MARKET[k][0] * 5})`),
+    h('button', { class: 'btn small ghost', onclick: () => { const r = trade(k, 5, false); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); openMarket(); } }, `Sell 5 (+${MARKET[k][1] * 5})`)];
+  openModal(h('h2', {}, 'Market'), h('p', {}, `Silver: ${Math.floor(G.res.silver)} 🪙`), h('div', { class: 'trade' }, ...Object.keys(MARKET).flatMap(row)));
+}
+
+export function factCard() { return h('div', { class: 'fact' }, '📜 ', FACTS[(Math.random() * FACTS.length) | 0]); }
+export function soundToggles() {
+  return h('div', { class: 'opts' },
+    h('button', { class: 'opt' + (S.music ? ' on' : ''), onclick: (e) => { setMusic(!S.music); e.currentTarget.classList.toggle('on', S.music); } }, '🎵 Music'),
+    h('button', { class: 'opt' + (S.sfx ? ' on' : ''), onclick: (e) => { setSfx(!S.sfx); e.currentTarget.classList.toggle('on', S.sfx); } }, '🔔 Sounds'));
+}

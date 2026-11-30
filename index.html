@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Hold the Borough</title>
+<meta name="description" content="Build a Saxon burh, feed your folk and hold off the Danes, in the days of King Alfred.">
+<meta name="theme-color" content="#2b1d14">
+<link rel="icon" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Alegreya+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+
+  <div id="hud" hidden>
+    <div id="top">
+      <div id="resbar"></div>
+      <div id="topright">
+        <button id="popBtn" class="chip" title="Popularity: tap for the Reeve's table"><span id="heart">♥</span><b id="popVal">60</b><small id="popDelta"></small></button>
+        <span class="chip" id="peopleChip" title="People / houses"><span>👥</span><b id="people">0/0</b></span>
+        <span class="chip date" id="dateChip"><b id="month">Month</b><i id="monthBar"></i></span>
+        <span id="speed"><button data-s="0" title="Pause (space)">❚❚</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="3">3×</button></span>
+        <button id="menuBtn" class="chip" title="Menu">☰</button>
+      </div>
+    </div>
+    <div id="raidBanner" hidden><div id="raidText"></div><button id="geltBtn" class="btn gold"></button></div>
+    <div id="guide" hidden><div class="who">Reeve Wulfric</div><div id="guideText"></div><div class="row"><button id="guideNext" class="btn small">Next</button><button id="guideSkip" class="btn small ghost">Skip guide</button></div></div>
+    <div id="toasts"></div>
+    <canvas id="mini" width="300" height="300" title="Map: tap to jump"></canvas>
+    <div id="side">
+      <button id="troopsBtn" class="side" title="Select all troops"><span>⚔</span><small>Troops</small></button>
+      <button id="reeveBtn" class="side" title="Reeve's table: bread and taxes"><span>⚖</span><small>Reeve</small></button>
+      <button id="demoBtn" class="side" title="Knock down a building"><span>⛏</span><small>Remove</small></button>
+      <button id="helpBtn" class="side" title="How to play"><span>?</span><small>Help</small></button>
+    </div>
+    <div id="info" hidden></div>
+    <div id="confirmPlace" hidden><button id="placeOk" class="btn gold">✓ Build here</button><button id="placeCancel" class="btn ghost">✕</button></div>
+    <div id="dock">
+      <div id="tabs"></div>
+      <div id="cards"></div>
+    </div>
+  </div>
+
+  <div id="screen" hidden></div>
+  <div id="modal" hidden><div class="sheet"><button class="x" id="modalX">✕</button><div id="modalBody"></div></div></div>
+  <div id="loading"><div class="logo">Hold the Borough</div><div class="bar"><i id="loadBar"></i></div><div id="loadText">Sharpening the stakes…</div></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

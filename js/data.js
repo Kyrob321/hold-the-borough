@@ -1,0 +1,175 @@
+// Hold the Borough: game data. Numbers marked "my pick" are balance guesses Kyle can change here.
+export const TW = 64, TH = 32;          // tile diamond at zoom 1 (CSS px)
+export const ZPX = 39.2;                // screen px per 1 unit of height at zoom 1
+export const MONTH_SECS = 30;           // real seconds per game month at 1x speed (my pick)
+
+export const RES = [
+  { id: 'wood', name: 'Wood', icon: 'i_wood' },
+  { id: 'stone', name: 'Stone', icon: 'i_stone' },
+  { id: 'food', name: 'Bread', icon: 'i_food' },
+  { id: 'barley', name: 'Barley', icon: 'i_barley' },
+  { id: 'ale', name: 'Ale', icon: 'i_ale' },
+  { id: 'spears', name: 'Spears', icon: 'i_spears' },
+  { id: 'bows', name: 'Bows', icon: 'i_bows' },
+  { id: 'swords', name: 'Swords', icon: 'i_swords' },
+  { id: 'silver', name: 'Silver', icon: 'i_silver' },
+];
+
+// Buildings. w x h footprint in tiles. cat = build-menu tab. job = worker type.
+export const B = {
+  hall:       { name: "Alfred's Hall", w: 4, h: 3, sprite: 'b_hall', hp: 1600, house: 12, fixed: true,
+                desc: 'The heart of your burh. If the Danes burn it, the game is lost.' },
+  campfire:   { name: 'Campfire', w: 1, h: 1, sprite: 'b_campfire', hp: 99999, fixed: true, walk: true,
+                desc: 'New folk arrive here. Idle peasants wait here for work or to be called to the fyrd.' },
+  stockpile:  { name: 'Stockpile', w: 2, h: 2, sprite: 'b_stockpile', hp: 250, cost: { wood: 5 }, cat: 'industry', walk: true,
+                desc: 'Wood, stone, barley, ale and weapons are carried here.' },
+  woodcutter: { name: "Woodcutter's Hut", w: 1, h: 1, sprite: 'b_woodcutter', hp: 120, cost: { wood: 3 }, cat: 'industry', job: 'wood',
+                desc: 'Chops the nearest tree and carries planks to the stockpile. Build it near woods!' },
+  quarry:     { name: 'Stone Quarry', w: 2, h: 2, sprite: 'b_quarry', hp: 250, cost: { wood: 15 }, cat: 'industry', job: 'quarry', needStone: true,
+                desc: 'Must sit on grey rocky ground. Cuts stone for walls, towers and the church.' },
+  granary:    { name: 'Granary', w: 2, h: 2, sprite: 'b_granary', hp: 250, cost: { wood: 10 }, cat: 'food',
+                desc: 'Bread is stored here. Your people eat from it every month.' },
+  wheatfarm:  { name: 'Wheat Farm', w: 3, h: 3, sprite: 'b_wheatfarm', hp: 150, cost: { wood: 8 }, cat: 'food', job: 'farm', out: 'food', walk: true,
+                desc: 'Grows wheat; the farmer bakes it into bread and carries it to the granary.' },
+  barleyfarm: { name: 'Barley Farm', w: 3, h: 3, sprite: 'b_barleyfarm', hp: 150, cost: { wood: 12 }, cat: 'food', job: 'farm', out: 'barley', walk: true,
+                desc: 'Grows barley for the alehouse.' },
+  alehouse:   { name: 'Alehouse', w: 2, h: 2, sprite: 'b_alehouse', hp: 200, cost: { wood: 15, silver: 10 }, cat: 'food', job: 'brew',
+                desc: 'Brews barley into ale. Ale makes everyone happier. (Saxons drank ale at almost every meal!)' },
+  house:      { name: 'House', w: 2, h: 2, sprite: 'b_house', hp: 200, cost: { wood: 8 }, cat: 'town', house: 8,
+                desc: 'Room for 8 more people.' },
+  church:     { name: 'Minster Church', w: 3, h: 2, sprite: 'b_church', hp: 600, cost: { stone: 20, silver: 30 }, cat: 'town',
+                desc: 'Blessings! Each church makes up to 25 people happier every month.' },
+  market:     { name: 'Market', w: 2, h: 2, sprite: 'b_market', hp: 200, cost: { wood: 20 }, cat: 'town',
+                desc: 'Buy and sell goods for silver.' },
+  smithy:     { name: 'Smithy', w: 2, h: 2, sprite: 'b_smithy', hp: 250, cost: { wood: 20, silver: 15 }, cat: 'army', job: 'smith',
+                desc: 'Turns wood (and silver) into spears, bows or swords. Tap it to choose which.' },
+  muster:     { name: 'Muster Ground', w: 3, h: 3, sprite: 'b_muster', hp: 250, cost: { wood: 10 }, cat: 'army', walk: true,
+                desc: 'Call up the fyrd! Turns idle peasants into soldiers if you have the weapons.' },
+  palisade:   { name: 'Palisade', w: 1, h: 1, wall: 'pal', hp: 160, elev: 1.0, cost: { wood: 1 }, cat: 'walls', drag: true,
+                desc: 'Sharpened stakes on an earth bank, just like a real burh. Your troops can stand on it. Drag to build a line.' },
+  stonewall:  { name: 'Stone Wall', w: 1, h: 1, wall: 'stone', hp: 520, elev: 1.25, cost: { stone: 2 }, cat: 'walls', drag: true,
+                desc: 'Much tougher than wood. Archers on top shoot further.' },
+  woodgate:   { name: 'Wooden Gate', w: 1, h: 1, gate: 'wood', hp: 360, elev: 1.6, cost: { wood: 10 }, cat: 'walls',
+                desc: 'Your folk walk through; Danes have to chop it down. Put it in a wall line.' },
+  stonegate:  { name: 'Stone Gatehouse', w: 1, h: 1, gate: 'stone', hp: 1000, elev: 1.9, cost: { stone: 20 }, cat: 'walls',
+                desc: 'A strong gate. Danes need a battering ram to break it quickly.' },
+  watchtower: { name: 'Watchtower', w: 1, h: 1, sprite: 'b_watchtower', hp: 300, elev: 2.0, cost: { wood: 12 }, cat: 'walls', tower: true,
+                desc: 'Put archers on top: they see and shoot much further.' },
+  stonetower: { name: 'Stone Tower', w: 2, h: 2, sprite: 'b_stonetower', hp: 1400, elev: 2.6, cost: { stone: 30 }, cat: 'walls', tower: true,
+                desc: 'A big tower. Troops on it shoot further and take less damage.' },
+  // scenario-only
+  danetent:   { name: 'Danish Tent', w: 1, h: 1, sprite: 'b_danetent', hp: 150, fixed: true, dane: true, desc: 'Part of the Danish siege camp.' },
+  hearth:     { name: "The Swineherd's Hearth", w: 1, h: 1, sprite: 'b_hearth', hp: 99999, fixed: true, walk: true,
+                desc: "Where the swineherd's wife bakes her cakes. Don't let them burn!" },
+};
+
+export const CATS = [
+  { id: 'industry', name: 'Work', icon: 'b_woodcutter' },
+  { id: 'food', name: 'Food', icon: 'b_wheatfarm' },
+  { id: 'town', name: 'Town', icon: 'b_house' },
+  { id: 'walls', name: 'Walls', icon: 'w_pal_10' },
+  { id: 'army', name: 'Army', icon: 'b_muster' },
+];
+
+// Units. hp, dmg per hit, cd = seconds between hits, range in tiles, speed tiles/sec. (my pick)
+export const U = {
+  peasant:   { name: 'Peasant', side: 0, hp: 25, dmg: 2, cd: 1.2, range: 1, speed: 1.6, sprite: 'peasant' },
+  peasant2:  { name: 'Peasant', side: 0, hp: 25, dmg: 2, cd: 1.2, range: 1, speed: 1.6, sprite: 'peasant2' },
+  spearman:  { name: 'Fyrd Spearman', side: 0, hp: 70, dmg: 8, cd: 1.0, range: 1, speed: 1.5, sprite: 'spearman',
+               cost: { spears: 1 }, desc: 'Cheap and sturdy. Every free man owed service in the fyrd.' },
+  archer:    { name: 'Archer', side: 0, hp: 40, dmg: 6, cd: 1.4, range: 6, speed: 1.6, sprite: 'archer',
+               cost: { bows: 1, silver: 2 }, desc: 'Shoots from range. Best on walls and towers.' },
+  thegn:     { name: 'Thegn', side: 0, hp: 140, dmg: 15, cd: 1.0, range: 1, speed: 1.35, sprite: 'thegn',
+               cost: { swords: 1, silver: 10 }, desc: "A king's warrior in mail. Tough and deadly." },
+  alfred:    { name: 'King Alfred', side: 0, hp: 260, dmg: 18, cd: 0.9, range: 1, speed: 1.5, sprite: 'alfred', hero: true,
+               desc: 'Troops near Alfred hit 25% harder. If he falls he is back after a nap (in endless mode).' },
+  raider:    { name: 'Danish Raider', side: 1, hp: 55, dmg: 8, cd: 1.0, range: 1, speed: 1.45, sprite: 'raider', power: 1 },
+  danearcher:{ name: 'Shieldmaiden Archer', side: 1, hp: 34, dmg: 5, cd: 1.5, range: 5, speed: 1.5, sprite: 'danearcher', power: 1.2 },
+  berserker: { name: 'Berserker', side: 1, hp: 100, dmg: 14, cd: 0.8, range: 1, speed: 1.9, sprite: 'berserker', power: 2.2 },
+  guthrum:   { name: 'Guthrum the Dane', side: 1, hp: 520, dmg: 22, cd: 1.0, range: 1, speed: 1.3, sprite: 'guthrum', power: 8, hero: true },
+  ram:       { name: 'Battering Ram', side: 1, hp: 320, dmg: 60, cd: 2.0, range: 1, speed: 0.7, sprite: 'ram', power: 3, ram: true },
+};
+
+export const RATIONS = [
+  { name: 'No bread', eat: 0, pop: -8 },
+  { name: 'Half bread', eat: 0.5, pop: -4 },
+  { name: 'Normal', eat: 1, pop: 2 },
+  { name: 'Extra', eat: 1.5, pop: 5 },
+];
+export const TAXES = [
+  { name: 'Gifts (bribe)', rate: -0.8, pop: 5 },
+  { name: 'No tax', rate: 0, pop: 1 },
+  { name: 'Low tax', rate: 0.6, pop: -1 },
+  { name: 'Fair tax', rate: 1.0, pop: -3 },
+  { name: 'High tax', rate: 1.5, pop: -6 },
+  { name: 'Cruel tax', rate: 2.2, pop: -11 },
+];
+
+export const MARKET = { // buy, sell prices in silver per unit (my pick)
+  wood: [2, 1], stone: [3, 1], food: [3, 1], barley: [2, 1], ale: [4, 2], spears: [10, 5], bows: [14, 7], swords: [30, 15],
+};
+
+// Old English month names (the Venerable Bede wrote them down around 725!)
+export const MONTHS = [
+  ['Æfterra Gēola', 'January'], ['Solmōnaþ', 'February: "mud month"'], ['Hrēþmōnaþ', 'March'],
+  ['Ēosturmōnaþ', 'April'], ['Þrimilcemōnaþ', 'May: "three-milkings month"'], ['Ǣrra Līþa', 'June'],
+  ['Æfterra Līþa', 'July'], ['Weodmōnaþ', 'August: "weed month"'], ['Hāligmōnaþ', 'September: "holy month"'],
+  ['Winterfylleþ', 'October'], ['Blōtmōnaþ', 'November: "sacrifice month"'], ['Ǣrra Gēola', 'December'],
+];
+
+export const FACTS = [
+  "Real Vikings didn't wear horned helmets. These Danes just think horns look cool.",
+  'A "burh" was a fortified town. It is where the word "borough" comes from.',
+  'Alfred built a ring of burhs so no village in Wessex was more than about 20 miles (a day\'s march) from safety.',
+  'The Burghal Hidage lists Alfred\'s burhs: each needed 4 men for every pole (about 5 m) of wall.',
+  'In 878 Guthrum attacked Chippenham over Twelfth Night, when Alfred\'s court was busy feasting.',
+  'Alfred hid in the marshes of Athelney in Somerset and fought back from there.',
+  'The legend says Alfred was told to watch some cakes, got distracted, and let them burn.',
+  'At Edington in 878 Alfred beat Guthrum, who was then baptised with Alfred as his godfather.',
+  'Danegeld was silver paid to Vikings to go away. They usually came back for more.',
+  'In 885 the Danes besieged Rochester, but fled to their ships when Alfred arrived, leaving their horses.',
+  'Alfred split the fyrd in two: half at home on the farms, half on duty, so the crops still got harvested.',
+  'Alfred built new longer ships to fight the Danes at sea. Some say he founded the English navy.',
+  'Shieldmaidens appear in Norse sagas. Nobody is sure how many were real, but they make a great story.',
+  'Ale was safer to drink than river water, so Saxon families drank it every day, even kids (a weak kind!).',
+  'A "thegn" was a noble who served the king in war and got land in return.',
+  'The Danes called the part of England they ruled the Danelaw.',
+  'Winchester was Alfred\'s chief town, and it was laid out on a grid that you can still see today.',
+  'Old English month names: November was Blōtmōnaþ, "sacrifice month", when spare animals were slaughtered.',
+];
+
+export const SILLY = {
+  arrive: ['A swineherd wanders in, smelling strongly of pig.', 'A family arrives with two goats and a very loud baby.',
+    'A monk turns up and asks where the scriptorium is.', 'A cousin of a cousin of the reeve moves in.'],
+  leave: ['Somebody stomped off, muttering about the bread.', 'A family left for Mercia. "At least they have ale there."'],
+  victory: ['The Danes run back to their boats!', 'Victory! The fyrd celebrates with far too much ale.',
+    'The raiders flee, leaving a surprising number of left shoes.'],
+  danegeld: ['Guthrum counts the silver twice, grins, and sails off. He will be back.',
+    'The Danes take the silver and promise to never come back. (They are lying.)'],
+  events: [
+    { t: 'A wandering monk blesses the burh.', pop: 3 },
+    { t: 'Rats got into the granary! They were very well fed.', food: -0.15 },
+    { t: 'A travelling bard sings about how great your burh is.', pop: 2 },
+    { t: 'Someone saw a "dragon" over the hills. It was a kite. Everyone is nervous anyway.', pop: -2 },
+    { t: 'A merchant from Frisia pays a toll in silver.', silver: 25 },
+    { t: 'The wheat crop is extra good this month!', food: 15 },
+    { t: 'King Alfred tried to invent a candle clock and set fire to his beard. Morale is up (people laughed).', pop: 2 },
+    { t: 'Wolves stole three sheep. The sheep were not missed by the sheep.', pop: -1 },
+  ],
+};
+
+export const BURHS = [ // the burh network (endless mode). x,y on the Wessex map image (0..1)
+  { id: 'winchester', name: 'Winchester', x: 0.62, y: 0.52, seed: 11, river: 0.35, forest: 0.45, stone: 0.5,
+    fact: "Alfred's chief town. Its Roman walls were rebuilt and its streets laid out in a grid." },
+  { id: 'wallingford', name: 'Wallingford', x: 0.68, y: 0.30, seed: 23, river: 0.25, forest: 0.55, stone: 0.35,
+    fact: 'A burh guarding a ford over the Thames. Its earth banks still stand today.' },
+  { id: 'wareham', name: 'Wareham', x: 0.48, y: 0.78, seed: 37, river: 0.6, forest: 0.4, stone: 0.4,
+    fact: 'Guthrum seized Wareham in 876. Alfred later made it a burh with huge earth walls.' },
+  { id: 'exeter', name: 'Exeter', x: 0.18, y: 0.72, seed: 41, river: 0.45, forest: 0.5, stone: 0.6,
+    fact: 'The Danes hid in Exeter in 877 until a storm wrecked 120 of their ships.' },
+  { id: 'lydford', name: 'Lydford', x: 0.12, y: 0.55, seed: 53, river: 0.7, forest: 0.6, stone: 0.7,
+    fact: 'A tiny burh on a rocky spur at the edge of Dartmoor.' },
+  { id: 'oxford', name: 'Oxford', x: 0.76, y: 0.13, seed: 67, river: 0.3, forest: 0.4, stone: 0.3,
+    fact: 'First written about in 912, when it was a burh on the edge of Wessex.' },
+];
+export const RAIDS_TO_UNLOCK = 5; // raids survived at a burh before the next site opens (my pick)
