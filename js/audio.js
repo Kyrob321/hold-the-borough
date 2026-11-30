@@ -89,3 +89,13 @@ function scheduleBar() {
   });
   musicT += beat * 8; bar++;
 }
+
+// Go quiet when the game isn't on screen (another tab, another app, phone locked); pick up again on return.
+function bgMute() {
+  if (!ac) return;
+  if (document.hidden) { if (ac.state === 'running') ac.suspend(); }
+  else if (ac.state === 'suspended') ac.resume();
+}
+document.addEventListener('visibilitychange', bgMute);
+window.addEventListener('pagehide', () => { if (ac && ac.state === 'running') ac.suspend(); });
+window.addEventListener('pageshow', bgMute);
