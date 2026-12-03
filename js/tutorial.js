@@ -46,6 +46,12 @@ export const PAGES = () => [
     'Troops climb onto the wall at a gate or tower, then walk along the top. Tap a wall to man it. Towers can go straight into a wall line too.',
     'Up there they take less damage, archers shoot much further, and Danes can only swing at them while hacking at that bit of wall.',
     'Danes never climb. They hack through the weakest bit of wall between them and your Hall, so keep it strong all the way round.' ] },
+  { t: 'Growing bigger', s: 'b_woodcutter', p: [
+    'Tap 📈 Improve to spend your surplus. Every trade has a tool ladder: a woodcutter starts with a hand axe, then an iron axe, a two-man saw, a saw pit, a water sawmill... Each step doubles what every worker of that trade brings back, and the steps never run out.',
+    '"Homes and trade" makes every person pay more tax silver. "Arms and mail" makes every soldier hit harder and take less damage.',
+    'Careful: the richer your burh grows, the bigger the Danish raids get!',
+    'Claim more hides to push your border out. The darker land around your burh is not yours yet; claiming it gives you new woods, stone and room to build.',
+    'The market can now sell half of a pile at once, handy once the numbers get big.' ] },
   { t: 'The Danes are coming!', s: 'u_raider_se_idle0', p: [
     'A horn means a raid is coming next month. Danes march along the roads or row longships up the river and jump ashore.',
     "You can pay the Danegeld (silver) to make them go away... but every time you pay, they come back bigger and greedier.",
@@ -92,7 +98,7 @@ function makeSteps(startTroops) {
     { text: () => 'Call up <b>2 more spearmen</b>: use the Call Spearman card (it needs a spear and an idle peasant at the campfire).', hl: ['.card[data-u=spearman]'], done: () => troops().filter(t => t.kind !== 'alfred').length >= startTroops + 2 },
     { text: () => `Tap <b>⚔ Troops</b> to select the whole army, then ${touch() ? 'tap' : 'click'} the ground to march them, or tap your palisade to put them on the wall. (Double-tap one soldier to pick all of that kind.)`, hl: ['#troopsBtn'], done: () => G._ordered },
     { text: () => 'When you hear the horn, Danes are coming next month. You can pay the <b>Danegeld</b> to send them away, but they come back bigger and greedier! Or fight: archers on walls are deadly.', next: true },
-    { text: () => "Last tips: a <b>Quarry</b> on grey ground gives stone for stone walls. <b>Barley Farm → Alehouse</b> makes ale (happy people). A <b>Smithy</b> makes weapons. Tap <b>?</b> any time for help. Good luck, my lord!", next: true, last: true },
+    { text: () => "Last tips: a <b>Quarry</b> on grey ground gives stone for stone walls. <b>Barley Farm → Alehouse</b> makes ale (happy people). A <b>Smithy</b> makes weapons. When you have plenty spare, tap <b>📈 Improve</b> for better tools and more land. Tap <b>?</b> any time for help. Good luck, my lord!", next: true, last: true },
   ];
 }
 let step = -1, active = false;

@@ -72,16 +72,24 @@ function buildChunk(cx, cy) {
         c.beginPath(); c.moveTo(gx - 6, gy); c.quadraticCurveTo(gx, gy - 2, gx + 6, gy); c.stroke(); }
     }
   }
+  // land not yet claimed is shaded darker
+  if (G.claim) { const cl = G.claim; c.fillStyle = 'rgba(25,22,40,.5)';
+    for (let y = cy * CH; y < Math.min(G.H, cy * CH + CH); y++) for (let x = cx * CH; x < Math.min(G.W, cx * CH + CH); x++) {
+      if (x >= cl.x0 && x <= cl.x1 && y >= cl.y0 && y <= cl.y1) continue;
+      const [px, py] = iso(x + 0.5, y + 0.5); diamond(c, px + offX, py + offY, 0.8); c.fill(); } }
   return { cv, offX, offY };
 }
+let frameNo = 0;
 function drawTerrain() {
+  frameNo++;
+  if (chunks.size > 28) for (const [k, ch] of chunks) if (ch.used < frameNo - 1) chunks.delete(k); // keep memory down on phones
   const n = Math.ceil(G.W / CH), mh = Math.ceil(G.H / CH);
   for (let cy = 0; cy < mh; cy++) for (let cx = 0; cx < n; cx++) {
     const [ox, oy] = iso(cx * CH, cy * CH);
     const left = (ox - CH * TW / 2 - cam.x) * cam.z + cam.vw / 2, right = (ox + CH * TW / 2 - cam.x) * cam.z + cam.vw / 2;
     const top = (oy - cam.y) * cam.z + cam.vh / 2, bot = (oy + CH * TH - cam.y) * cam.z + cam.vh / 2;
     if (right < -20 || left > cam.vw + 20 || bot < -20 || top > cam.vh + 20) continue;
-    const key = cx + ',' + cy; let ch = chunks.get(key); if (!ch) { ch = buildChunk(cx, cy); chunks.set(key, ch); }
+    const key = cx + ',' + cy; let ch = chunks.get(key); if (!ch) { ch = buildChunk(cx, cy); chunks.set(key, ch); } ch.used = frameNo;
     ctx.drawImage(ch.cv, (-ch.offX - cam.x) * cam.z + cam.vw / 2, (-ch.offY - cam.y) * cam.z + cam.vh / 2,
       ch.cv.width * cam.z, ch.cv.height * cam.z);
   }

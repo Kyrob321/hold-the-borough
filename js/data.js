@@ -173,3 +173,43 @@ export const BURHS = [ // the burh network (endless mode). x,y on the Wessex map
     fact: 'First written about in 912, when it was a burh on the edge of Wessex.' },
 ];
 export const RAIDS_TO_UNLOCK = 5; // raids survived at a burh before the next site opens (my pick)
+
+// ---------------------------------------------------------------- growth (see PROGRESSION.md)
+// Big numbers: 1,234 → 1.2K → 3.4M → 5.6B ...
+export function fmt(n) {
+  n = Math.floor(n); const a = Math.abs(n);
+  if (a < 10000) return String(n);
+  const units = ['K', 'M', 'B', 'T', 'Qa', 'Qi']; let u = -1, v = a;
+  while (v >= 1000 && u < units.length - 1) { v /= 1000; u++; }
+  return (n < 0 ? '-' : '') + (v < 100 ? v.toFixed(1).replace(/\.0$/, '') : Math.floor(v)) + units[u];
+}
+
+// Tool ladders: each trade gets better tools. Output ×2 per level, cost ×3 per level (my pick).
+// After the named steps it keeps going as "Master I, II, III..." forever.
+export const LADDERS = {
+  wood:   { name: 'Woodcutting', for: ['woodcutter'], icon: 'b_woodcutter', what: 'wood per trip',
+            steps: ['Hand axe', 'Iron axe', 'Two-man saw', 'Saw pit', 'Ox carts', 'Water sawmill', 'Royal forest', 'Timber guild'], base: { wood: 25, silver: 20 } },
+  stone:  { name: 'Quarrying', for: ['quarry'], icon: 'b_quarry', what: 'stone per trip',
+            steps: ['Bare hands', 'Iron pick', 'Iron wedges', 'Wooden crane', 'Ox sledges', 'Treadwheel crane', 'Stone guild'], base: { wood: 40, stone: 15, silver: 25 } },
+  wheat:  { name: 'Wheat farming', for: ['wheatfarm'], icon: 'b_wheatfarm', what: 'bread per harvest',
+            steps: ['Hoe', 'Ox plough', 'Heavy plough', 'Three-field rotation', 'Watermill', 'Royal estate', 'Shire granaries'], base: { wood: 30, food: 40, silver: 20 } },
+  barley: { name: 'Barley farming', for: ['barleyfarm'], icon: 'b_barleyfarm', what: 'barley per harvest',
+            steps: ['Hoe', 'Ox plough', 'Malting floor', 'Drying kiln', 'Abbey fields', 'Royal maltings'], base: { wood: 30, barley: 15, silver: 20 } },
+  ale:    { name: 'Brewing', for: ['alehouse'], icon: 'b_alehouse', what: 'ale per brew',
+            steps: ['Clay pot', 'Big vat', 'Brewhouse', 'Mead hall', 'Royal brewers', 'Legendary ale'], base: { wood: 30, ale: 10, silver: 30 } },
+  smith:  { name: 'Smithing', for: ['smithy'], icon: 'b_smithy', what: 'weapons per batch',
+            steps: ['Anvil', 'Bellows', 'Charcoal forge', 'Water hammer', 'Armoury', "Weland's forge"], base: { wood: 40, stone: 20, silver: 40 } },
+  homes:  { name: 'Homes and trade', for: ['house', 'market'], icon: 'b_house', what: 'tax silver per person',
+            steps: ['Wattle huts', 'Longhouses', 'Hall-houses', 'Craft workshops', 'Merchant quarter', 'Mint'], base: { wood: 50, stone: 10, silver: 40 } },
+  arms:   { name: 'Arms and mail', for: ['muster'], icon: 'b_muster', what: 'soldier strength', f: 1.25,
+            steps: ['Seax and shield', 'Leather caps', 'Iron helmets', 'Mail shirts', 'Long shields', 'Shield wall drill', "King's huscarls"], base: { wood: 40, stone: 20, silver: 60 } },
+};
+export const ladderOf = (type) => Object.keys(LADDERS).find(k => LADDERS[k].for.includes(type));
+export const ladderMult = (lv, id) => Math.pow((id && LADDERS[id].f) || 2, lv || 0);
+export function ladderCost(id, lv) { const c = {}; for (const [k, v] of Object.entries(LADDERS[id].base)) c[k] = Math.ceil(v * Math.pow(3, lv || 0)); return c; }
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+export function stepName(id, lv) { const s = LADDERS[id].steps; return lv < s.length ? s[lv] : `Master ${ROMAN[(lv - s.length) % 10]}${lv - s.length >= 10 ? '+' + Math.floor((lv - s.length) / 10) : ''}`; }
+
+// Land: endless burhs sit on a 100×100 map; you start with the middle 56×56 and claim more hides outward (my pick).
+export const LAND = { W: 100, off: 22, step: 6, base: { silver: 200, wood: 150, stone: 40 }, grow: 2.6 };
+export function claimCost(n) { const c = {}; for (const [k, v] of Object.entries(LAND.base)) c[k] = Math.ceil(v * Math.pow(LAND.grow, n)); return c; }

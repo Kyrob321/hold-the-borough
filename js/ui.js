@@ -1,6 +1,6 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense } from './game.js';
-import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS } from './data.js';
+import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim } from './game.js';
+import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND } from './data.js';
 import { thumb, has } from './assets.js';
 import { view, cam, centerOn, clampCam, drawMinimap, minimapToWorld, toScreen } from './render.js';
 import { setTool, tool, place, cancelPlan } from './input.js';
@@ -34,6 +34,7 @@ export function initUI() {
   $('helpBtn').onclick = () => hooks.help && hooks.help();
   $('popBtn').onclick = () => openReeve();
   $('reeveBtn').onclick = () => openReeve();
+  $('improveBtn').onclick = () => openImprove();
   $('troopsBtn').onclick = () => {
     const ts = troops(); G.sel.clear(); ts.forEach(t => G.sel.add(t.id)); view.selB = null; setTool(null); emit('select'); sfx('click');
     if (!ts.length) toast('You have no troops. Build a Muster Ground (Army tab) to call up the fyrd.', 'warn');
@@ -136,11 +137,12 @@ export function updateUI(dt) {
   if (!G.ready) return;
   for (const r of RES) {
     const v = Math.floor(G.res[r.id] || 0); const c = chips[r.id];
-    c.querySelector('b').textContent = v; c.classList.toggle('zero', v === 0);
+    c.querySelector('b').textContent = fmt(v); c.classList.toggle('zero', v === 0);
     if (lastRes[r.id] != null && v > lastRes[r.id]) { c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); }
     lastRes[r.id] = v;
   }
   $('popVal').textContent = Math.round(G.popularity);
+  $('improveBtn').hidden = G.mode !== 'endless';
   const pd = $('popDelta'); pd.textContent = G.popDelta ? (G.popDelta > 0 ? '+' : '') + G.popDelta : ''; pd.className = G.popDelta > 0 ? 'up' : G.popDelta < 0 ? 'down' : '';
   $('heart').style.color = G.popularity >= 50 ? '#c33' : '#777';
   $('people').textContent = `${peasants().length}/${housing()}`;
@@ -283,10 +285,37 @@ export function openReeve() {
 
 export function openMarket() {
   sfx('click');
-  const row = (k) => [h('span', {}, resIcon(k, 20)), h('b', {}, k), h('span', {}, Math.floor(G.res[k])),
+  const row = (k) => [h('span', {}, resIcon(k, 20)), h('b', {}, k), h('span', {}, fmt(G.res[k])),
     h('button', { class: 'btn small', onclick: () => { const r = trade(k, 5, true); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); openMarket(); } }, `Buy 5 (${MARKET[k][0] * 5})`),
-    h('button', { class: 'btn small ghost', onclick: () => { const r = trade(k, 5, false); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); openMarket(); } }, `Sell 5 (+${MARKET[k][1] * 5})`)];
-  openModal(h('h2', {}, 'Market'), h('p', {}, `Silver: ${Math.floor(G.res.silver)} 🪙`), h('div', { class: 'trade' }, ...Object.keys(MARKET).flatMap(row)));
+    h('button', { class: 'btn small ghost', onclick: () => { const r = trade(k, 5, false); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); openMarket(); } }, `Sell 5 (+${MARKET[k][1] * 5})`),
+    h('button', { class: 'btn small ghost', onclick: () => { const n = Math.floor(G.res[k] / 2); const r = n > 0 ? trade(k, n, false) : { ok: false, why: 'Nothing to sell' }; if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); openMarket(); } }, `Sell half (+${fmt(MARKET[k][1] * Math.floor(G.res[k] / 2))})`)];
+  openModal(h('h2', {}, 'Market'), h('p', {}, `Silver: ${fmt(G.res.silver)} 🪙`), h('div', { class: 'trade' }, ...Object.keys(MARKET).flatMap(row)));
+}
+
+// ---------------------------------------------------------------- 📈 Improve: where the surplus goes
+const mx = (v) => v < 100 ? String(Math.round(v * 100) / 100) : fmt(v);
+export function openImprove() {
+  sfx('click');
+  const buy = (fn) => () => { const r = fn(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else { sfx('build'); if (r.name) toast(`New tools: ${r.name}!`, 'good', 3); } openImprove(); };
+  const rows = Object.entries(LADDERS).map(([id, L]) => {
+    const lv = lvOf(id), c = ladderCost(id, lv), has = G.buildings.filter(b => L.for.includes(b.type)).length;
+    return h('div', { class: 'ladder' + (has ? '' : ' none') },
+      thumb(L.icon, 40, 2),
+      h('div', { class: 'lad-txt' }, h('b', {}, L.name), h('small', {}, `Now: ${stepName(id, lv)} · ×${mx(ladderMult(lv, id))} ${L.what}`),
+        h('small', { class: 'next' }, `Next: ${stepName(id, lv + 1)} (×${mx(ladderMult(lv + 1, id))})`)),
+      h('button', { class: 'btn small' + (afford(c) ? ' gold' : ''), disabled: afford(c) ? null : '', onclick: buy(() => upgradeLadder(id)) }, 'Upgrade', h('small', {}, costText(c))));
+  });
+  const cl = G.claim; const land = cl ? (() => {
+    const c = claimCost(cl.n), w = cl.x1 - cl.x0 + 1, hh = cl.y1 - cl.y0 + 1;
+    return h('div', { class: 'ladder' }, h('span', { class: 'big' }, '🗺'),
+      h('div', { class: 'lad-txt' }, h('b', {}, 'Claim more hides'), h('small', {}, `Your land: ${w} × ${hh}. Pushes the border out ${LAND.step} tiles each way: new woods, stone and room to build.`)),
+      canClaim() ? h('button', { class: 'btn small' + (afford(c) ? ' gold' : ''), disabled: afford(c) ? null : '', onclick: buy(claimLand) }, 'Claim', h('small', {}, costText(c)))
+        : h('small', {}, 'All land claimed!'));
+  })() : null;
+  openModal(h('h2', {}, '📈 Improve the burh'),
+    h('p', {}, 'Better tools make every worker of that trade bring back more. Each step doubles the output, and the steps never run out.'),
+    land, h('div', { class: 'ladders' }, ...rows),
+    h('p', {}, h('small', {}, 'A hide was the land needed to feed one family. Alfred counted his burhs in hides!')));
 }
 
 export function factCard() { return h('div', { class: 'fact' }, '📜 ', FACTS[(Math.random() * FACTS.length) | 0]); }

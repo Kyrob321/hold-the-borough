@@ -124,7 +124,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .factors td { padding: 3px 4px; border-bottom: 1px dashed rgba(43,29,20,.25); }
 .factors td:last-child { text-align: right; font-weight: 800; }
 .pos { color: #2f7a24; } .neg { color: #b22; }
-.trade { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 6px 8px; align-items: center; }
+.trade { display: grid; grid-template-columns: auto 1fr auto auto auto auto; gap: 6px 8px; align-items: center; }
 .fact { background: #e9dcc0; border-left: 4px solid var(--gold2); padding: 8px 10px; border-radius: 6px; font-style: italic; margin-top: 10px; }
 
 #screen { position: absolute; inset: 0; z-index: 10; overflow: auto; background: radial-gradient(ellipse at 50% 30%, rgba(29,20,13,.15), rgba(29,20,13,.8)); }
@@ -182,6 +182,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   :root { --dock-h: 114px; }
   .card canvas { width: 36px !important; height: 36px !important; }
   #mini { width: 90px; height: 90px; }
+  #side { flex-direction: row; gap: 5px; } /* short screens: side buttons in a row so none hide behind the build bar */
+  .side { width: 50px; height: 44px; } .side span { font-size: 17px; } .side small { font-size: 9.5px; }
 }
 /* army part-selection chips */
 #info .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
@@ -189,3 +191,15 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   background: #fff8e6; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer; }
 #info .chip.on { background: var(--gold); }
 #info .chip canvas { width: 22px; height: 22px; }
+/* 📈 Improve panel */
+.ladders { display: flex; flex-direction: column; gap: 6px; }
+.ladder { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 2px solid rgba(60,40,20,.25); border-radius: 12px; background: rgba(255,248,230,.6); margin: 6px 0; }
+.ladder.none { opacity: .6; }
+.ladder .big { font-size: 30px; width: 40px; text-align: center; }
+.lad-txt { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.lad-txt small { font-size: 12px; line-height: 1.3; }
+.lad-txt .next { opacity: .75; }
+.ladder .btn { display: flex; flex-direction: column; align-items: center; min-width: 96px; }
+.ladder .btn small { font-size: 10.5px; font-weight: 600; opacity: .85; }
+@media (max-width: 560px) { .trade { grid-template-columns: auto 1fr auto auto; } .trade > :nth-child(6n+5) { display: none; } }
+@media (max-width: 560px) { .ladder { flex-wrap: wrap; } .lad-txt { flex: 1 1 60%; } .ladder .btn { width: 100%; flex-direction: row; justify-content: center; gap: 8px; } }

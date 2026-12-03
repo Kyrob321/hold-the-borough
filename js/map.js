@@ -25,14 +25,15 @@ export function genMap(o) {
     struct: new Int32Array(N).fill(-1), river: [], entries: [], landing: [] };
   for (let i = 0; i < N; i++) m.vari[i] = (r() * 255) | 0;
   const nF = noise2(o.seed + 1), nS = noise2(o.seed + 2), nM = noise2(o.seed + 3), nR = noise2(o.seed + 4);
+  const off = o.off || 0; // bigger maps keep the same middle as the old 56×56 ones (noise and river measured from the old corner)
   const cx = o.center ? o.center[0] : W / 2, cy = o.center ? o.center[1] : H / 2;
   const clear = o.clear ?? 7;
   // river runs along x (screen: upper-left to lower-right band)
   if (o.river != null) {
-    const base = H * o.river, amp = 2.5 + r() * 2, ph = r() * 6;
+    const base = off + (o.baseH || H) * o.river, amp = 2.5 + r() * 2, ph = r() * 6;
     for (let x = 0; x < W; x++) {
-      const yc = base + Math.sin(x * 0.13 + ph) * amp + (fbm(nR, x * 0.08, 3.3) - 0.5) * 6;
-      const wdt = 1.6 + fbm(nR, x * 0.1, 9.1) * 1.4;
+      const xo = x - off; const yc = base + Math.sin(xo * 0.13 + ph) * amp + (fbm(nR, xo * 0.08, 3.3) - 0.5) * 6;
+      const wdt = 1.6 + fbm(nR, xo * 0.1, 9.1) * 1.4;
       m.river.push([x + 0.5, yc]);
       for (let y = Math.floor(yc - wdt - 2); y <= Math.ceil(yc + wdt + 2); y++) {
         if (y < 0 || y >= H) continue;
@@ -45,9 +46,10 @@ export function genMap(o) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x; if (m.ter[i] === T.WATER || m.ter[i] === T.SHORE) continue;
     const dc = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-    if (o.marsh && fbm(nM, x * 0.09, y * 0.09) > 1 - o.marsh * 0.55 && dc > clear) { m.ter[i] = T.MARSH; continue; }
+    const xo = x - off, yo = y - off;
+    if (o.marsh && fbm(nM, xo * 0.09, yo * 0.09) > 1 - o.marsh * 0.55 && dc > clear) { m.ter[i] = T.MARSH; continue; }
     if (dc < clear) continue;
-    const f = fbm(nF, x * 0.085, y * 0.085), s = fbm(nS, x * 0.11 + 40, y * 0.11 + 40);
+    const f = fbm(nF, xo * 0.085, yo * 0.085), s = fbm(nS, xo * 0.11 + 40, yo * 0.11 + 40);
     if (s > 1 - (o.stone ?? 0.5) * 0.42 && dc > clear + 2) { m.ter[i] = T.STONE; if (r() < 0.35) m.rock[i] = 1 + ((r() * 3) | 0); }
     else if (f > 1 - (o.forest ?? 0.5) * 0.6) { m.ter[i] = T.FOREST; if (r() < 0.78) m.tree[i] = 4 + ((r() * 3) | 0); }
   }

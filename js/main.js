@@ -1,7 +1,7 @@
 // Hold the Borough: boot, screens, loop, saves.
 import { loadAtlas, thumb } from './assets.js';
 import { G, newGame, step, on, toast, snapshot, restore, troops, emit, placeBuilding } from './game.js';
-import { BURHS, RAIDS_TO_UNLOCK, FACTS } from './data.js';
+import { BURHS, RAIDS_TO_UNLOCK, FACTS, LAND } from './data.js';
 import { initRender, render, resize, centerOn, clampCam, cam, view, invalidateTerrain } from './render.js';
 import { initInput, inputTick, setTool } from './input.js';
 import { initUI, updateUI, hooks, h, $, openModal, openModalWith, closeModal, factCard, soundToggles, setSpeed, buildCards } from './ui.js';
@@ -132,7 +132,7 @@ function briefing(s) {
 function endlessOpts(id) {
   const b = BURHS.find(x => x.id === id); const n = net();
   const heldCount = Object.values(n.held).filter(x => x.done).length;
-  return { mode: 'endless', burh: id, seed: b.seed, river: b.river, forest: b.forest, stone: b.stone, W: 56, H: 56, res: { silver: 80 + heldCount * 30 } };
+  return { mode: 'endless', burh: id, seed: b.seed, river: b.river, forest: b.forest, stone: b.stone, W: LAND.W, H: LAND.W, off: LAND.off, baseH: 56, res: { silver: 80 + heldCount * 30 } };
 }
 function startEndless(id, fresh) {
   G.attract = false; stopGuide();

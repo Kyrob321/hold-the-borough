@@ -1,5 +1,5 @@
 // Hold the Borough: simulation (economy, peasants, troops, Danes, raids).
-import { B, U, RATIONS, TAXES, MONTH_SECS, SILLY, MARKET } from './data.js';
+import { B, U, RATIONS, TAXES, MONTH_SECS, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
 import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
 
 export const G = { ready: false };
@@ -16,7 +16,7 @@ export function newGame(opt) {
   const W = opt.W || 56, H = opt.H || 56;
   const center = opt.center || [W / 2, H / 2 + 4];
   const map = opt.map || genMap({ W, H, seed: opt.seed ?? 7, river: opt.river ?? 0.22, forest: opt.forest ?? 0.5,
-    stone: opt.stone ?? 0.5, marsh: opt.marsh ?? 0.25, center, clear: opt.clear ?? 7, entries: opt.entries ?? 3 });
+    stone: opt.stone ?? 0.5, marsh: opt.marsh ?? 0.25, center, clear: opt.clear ?? 7, entries: opt.entries ?? 3, off: opt.off || 0, baseH: opt.baseH });
   Object.assign(G, {
     ready: true, alarm: null, mode: opt.mode || 'endless', scen: opt.scen || null, burh: opt.burh || null, opt,
     map, W: map.W, H: map.H, time: 0, month: opt.month ?? 2, monthT: 0, year: opt.year ?? 878, speed: 1, paused: false,
@@ -26,6 +26,7 @@ export function newGame(opt) {
     raid: { wave: 0, nextMonth: (opt.month ?? 2) + (opt.firstRaid ?? 4), state: 'calm', greed: 1, plan: null, survived: 0, gelt: 0 },
     sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
     stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
+    lv: {}, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
   });
   G.center = center;
   const hx = Math.round(center[0] - 2), hy = Math.round(center[1] - 1.5);
@@ -62,6 +63,7 @@ export function canPlace(type, x, y) {
   let stone = 0;
   for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
     const k = idx(x + i, y + j), t = m.ter[k];
+    if (!inClaim(x + i, y + j)) return { ok: false, why: 'Not your land yet: claim more hides in 📈 Improve' };
     if (m.struct[k] >= 0) { const o = G.bmap.get(m.struct[k]); // a gate or tower can go straight into a wall line
       if ((d.gate || d.tower) && o && !o.dane && B[o.type].wall) continue;
       if (d.wall === 'stone' && o && o.type === 'palisade') continue; // upgrade wood to stone
@@ -78,7 +80,29 @@ export function canPlace(type, x, y) {
 }
 export function afford(cost, n = 1) { if (!G.res) return false; for (const [k, v] of Object.entries(cost || {})) if ((G.res[k] || 0) < v * n) return false; return true; }
 function pay(cost, n = 1) { for (const [k, v] of Object.entries(cost || {})) G.res[k] -= v * n; }
-export function costText(cost) { return Object.entries(cost || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'free'; }
+export function costText(cost) { return Object.entries(cost || {}).map(([k, v]) => `${fmt(v)} ${k}`).join(', ') || 'free'; }
+
+// ---------------------------------------------------------------- growth: tool ladders and land claims
+export const lvOf = (id) => (G.lv && G.lv[id]) || 0;
+export const outMult = (type) => { const l = ladderOf(type); return l && l !== 'arms' ? ladderMult(lvOf(l)) : 1; };
+export const armsMult = () => ladderMult(lvOf('arms'), 'arms');
+export function upgradeLadder(id) {
+  const lv = lvOf(id), c = ladderCost(id, lv);
+  if (!afford(c)) return { ok: false, why: 'You need ' + costText(c) };
+  pay(c); G.lv[id] = lv + 1; G.stats.upgrades = (G.stats.upgrades || 0) + 1;
+  emit('upgraded', id);
+  return { ok: true, name: stepName(id, lv + 1) };
+}
+export const inClaim = (x, y) => !G.claim || (x >= G.claim.x0 && x <= G.claim.x1 && y >= G.claim.y0 && y <= G.claim.y1);
+export function canClaim() { const c = G.claim; return !!c && (c.x0 > 0 || c.y0 > 0 || c.x1 < G.W - 1 || c.y1 < G.H - 1); }
+export function claimLand() {
+  if (!canClaim()) return { ok: false, why: 'You already hold all the land here' };
+  const c = claimCost(G.claim.n); if (!afford(c)) return { ok: false, why: 'You need ' + costText(c) };
+  pay(c); const k = LAND.step, cl = G.claim;
+  cl.x0 = Math.max(0, cl.x0 - k); cl.y0 = Math.max(0, cl.y0 - k); cl.x1 = Math.min(G.W - 1, cl.x1 + k); cl.y1 = Math.min(G.H - 1, cl.y1 + k); cl.n++;
+  emit('terrain'); emit('claimed');
+  return { ok: true };
+}
 
 export function placeBuilding(type, x, y, free = false) {
   const d = B[type];
@@ -294,7 +318,9 @@ export function payDanegeld() {
 }
 function raidGap() { return G.raid.wave < 3 ? 4 : G.raid.wave < 8 ? 3 : 2; }
 export function planRaid(wave = G.raid.wave, greed = G.raid.greed) {
-  let P = (3 + 2.3 * Math.pow(wave, 1.15)) * greed;
+  // the richer the burh grows (tool upgrades, land claimed), the hungrier the Danes get (my pick)
+  const growth = Object.values(G.lv || {}).reduce((t, v) => t + v, 0) + (G.claim ? G.claim.n * 2 : 0);
+  let P = (3 + 2.3 * Math.pow(wave, 1.15)) * greed * (1 + 0.05 * growth);
   const list = [];
   if (wave > 0 && (wave + 1) % 5 === 0) { list.push('guthrum'); P -= 6; }
   const hasStone = G.buildings.some(b => b.type === 'stonewall' || b.type === 'stonegate' || b.type === 'woodgate');
@@ -353,7 +379,7 @@ function monthTick() {
   }
   G.res.food = Math.max(0, G.res.food - pop * RATIONS[rIdx].eat);
   const tx = TAXES[G.tax]; let taxPop = tx.pop;
-  const taxAmt = Math.round(pop * tx.rate);
+  const taxAmt = Math.round(pop * tx.rate * (tx.rate > 0 ? ladderMult(lvOf('homes')) : 1));
   if (taxAmt < 0 && G.res.silver < -taxAmt) { G.tax = 1; taxPop = TAXES[1].pop; toast("Out of silver for gifts! Taxes set to none.", 'warn'); }
   else G.res.silver += taxAmt;
   const ales = G.buildings.filter(b => b.type === 'alehouse').length;
@@ -501,6 +527,8 @@ function hitUnit(att, tgt, dmg) {
   if (tgt.dead) return;
   let k = dmg;
   if (att.side === 0 && alfredNear(att)) k *= 1.25;
+  if (att.side === 0 && att.role === 'troop') k *= armsMult(); // Arms and mail ladder
+  if (tgt.side === 0 && tgt.role === 'troop') k /= armsMult();
   if (tgt.z > 0.5) { const b = bAt(tgt.x | 0, tgt.y | 0); k *= b && B[b.type].tower ? 0.5 : 0.75; }
   tgt.hp -= k; tgt.hitT = 0.15;
   if (att.side === 1 && tgt.side === 0 && tgt.role !== 'troop') raiseAlarm(tgt.x, tgt.y);
@@ -701,7 +729,7 @@ function peasantStep(u, dt) {
     case 'chop': {
       if (u.at > 0.9) u.at = 0; u.anim = 'attack';
       if (j.t > 5) { const k = j.tree; if (G.map.tree[k]) { G.map.tree[k]--; if (!G.map.tree[k]) { G.map.ter[k] = T.GRASS; emit('terrain'); G.flowDirty = true; } }
-        u.carry = { res: 'wood', n: 4 }; toStore(u, 'stockpile'); }
+        u.carry = { res: 'wood', n: 4 * outMult(b.type) }; toStore(u, 'stockpile'); }
       return;
     }
     case 'work': {
@@ -711,10 +739,11 @@ function peasantStep(u, dt) {
         else if (!u.path.length) { u.anim = 'attack'; if (u.at > 0.9) u.at = 0; }
       } else if (d.job === 'quarry') { u.anim = 'attack'; if (u.at > 0.9) u.at = 0; }
       if (j.t > dur) {
-        if (d.job === 'farm') u.carry = { res: d.out, n: d.out === 'food' ? 8 : 6 };
-        if (d.job === 'quarry') u.carry = { res: 'stone', n: 4 };
-        if (d.job === 'brew') u.carry = { res: 'ale', n: 3 };
-        if (d.job === 'smith') u.carry = { res: b.prod, n: 1 };
+        const k = outMult(b.type);
+        if (d.job === 'farm') u.carry = { res: d.out, n: (d.out === 'food' ? 8 : 6) * k };
+        if (d.job === 'quarry') u.carry = { res: 'stone', n: 4 * k };
+        if (d.job === 'brew') u.carry = { res: 'ale', n: 3 * k };
+        if (d.job === 'smith') u.carry = { res: b.prod, n: 1 * k };
         u.hidden = false; const [ax, ay] = approach(b, u); u.x = ax + 0.5; u.y = ay + 0.5;
         toStore(u, STORE_OF[u.carry.res] || 'stockpile');
       }
@@ -722,7 +751,7 @@ function peasantStep(u, dt) {
     }
     case 'toStore': {
       if (!j.store || !G.bmap.has(j.store)) { toStore(u, STORE_OF[u.carry?.res] || 'stockpile'); return; }
-      if (u.carry) { G.res[u.carry.res] += u.carry.n; G.fx.push({ k: 'float', text: `+${u.carry.n}`, res: u.carry.res, x: u.x, y: u.y, t: 0, ttl: 1.6 }); emit('deliver', u.carry); u.carry = null; }
+      if (u.carry) { G.res[u.carry.res] += u.carry.n; G.fx.push({ k: 'float', text: `+${fmt(u.carry.n)}`, res: u.carry.res, x: u.x, y: u.y, t: 0, ttl: 1.6 }); emit('deliver', u.carry); u.carry = null; }
       if (d.job === 'wood' && j.tree != null && G.map.tree[j.tree]) { j.s = 'toTree'; goTo(u, j.tree % G.W, (j.tree / G.W) | 0); return; }
       j.s = 'toWork'; const [ax, ay] = approach(b, u); goTo(u, ax, ay); return;
     }
@@ -854,7 +883,7 @@ export function snapshot() {
     v: 1, opt: { ...G.opt, map: undefined, setup: undefined, scen: undefined },
     mode: G.mode, burh: G.burh, time: G.time, month: G.month, monthT: G.monthT, year: G.year,
     alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault,
-    res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId,
+    res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId, lv: G.lv, claim: G.claim,
     ter: Array.from(m.ter).join(''), tree: Array.from(m.tree).join(''), rock: Array.from(m.rock).join(''),
     buildings: G.buildings.map(b => ({ ...b, worker: null })),
     units: G.units.filter(u => !u.dead && u.side === 0).map(u => ({ id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, role: u.role === 'worker' ? 'idle' : u.role })),
@@ -862,11 +891,17 @@ export function snapshot() {
 }
 export function restore(str) {
   const s = JSON.parse(str); if (s.v !== 1) return false;
-  newGame({ ...s.opt, noHall: true, peasants: 0, troops: {}, noAlfred: true });
+  // saves from before land claims (a 56×56 endless map) grow in place: the old map sits in the middle of the new one
+  const oldW = s.opt.W || 56, grow = s.mode === 'endless' && !s.opt.off && oldW === 56 ? LAND.off : 0;
+  const opt = grow ? { ...s.opt, W: LAND.W, H: LAND.W, off: LAND.off, baseH: 56, center: undefined } : s.opt;
+  newGame({ ...opt, noHall: true, peasants: 0, troops: {}, noAlfred: true });
   const m = G.map;
-  for (let i = 0; i < m.ter.length; i++) { m.ter[i] = +s.ter[i]; m.tree[i] = +s.tree[i]; m.rock[i] = +s.rock[i]; }
+  for (let i = 0; i < s.ter.length; i++) { const x = i % oldW + grow, y = Math.floor(i / oldW) + grow, j = y * G.W + x;
+    m.ter[j] = +s.ter[i]; m.tree[j] = +s.tree[i]; m.rock[j] = +s.rock[i]; }
+  if (grow) { for (const b of s.buildings) { b.x += grow; b.y += grow; } for (const u of s.units) { u.x += grow; u.y += grow; } }
   Object.assign(G, { mode: s.mode, burh: s.burh, time: s.time, month: s.month, monthT: s.monthT, year: s.year, res: s.res,
     popularity: s.popularity, ration: s.ration, tax: s.tax, popLog: s.popLog || [], raid: s.raid, stats: s.stats, nextId: s.nextId });
+  G.lv = s.lv || {}; if (s.claim) G.claim = s.claim;
   // Danes aren't saved, so a raid in progress comes back as a warning: same raid, next month (no free re-roll)
   if (G.raid.state === 'active') { G.raid.state = 'warned'; G.raid.nextMonth = G.month + 1; }
   if (s.smithDefault) G.smithDefault = s.smithDefault;
