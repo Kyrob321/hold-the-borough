@@ -62,7 +62,9 @@ export function canPlace(type, x, y) {
   let stone = 0;
   for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
     const k = idx(x + i, y + j), t = m.ter[k];
-    if (m.struct[k] >= 0) return { ok: false, why: 'Something is already built here' };
+    if (m.struct[k] >= 0) { const o = G.bmap.get(m.struct[k]); // a gate or tower can go straight into a wall line
+      if ((d.gate || d.tower) && o && !o.dane && B[o.type].wall) continue;
+      return { ok: false, why: 'Something is already built here' }; }
     if (t === T.WATER) return { ok: false, why: "Can't build on water" };
     if (t === T.MARSH && !d.wall) return { ok: false, why: 'Too boggy to build here' };
     if (m.tree[k]) return { ok: false, why: 'Trees in the way (woodcutters will clear them)' };
@@ -84,6 +86,7 @@ export function placeBuilding(type, x, y, free = false) {
     if (!afford(d.cost)) return { ok: false, why: 'Not enough ' + Object.keys(d.cost).filter(k => G.res[k] < d.cost[k]).join(' and ') };
     pay(d.cost);
   }
+  if (d.gate || d.tower) for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const o = bAt(x + i, y + j); if (o && B[o.type].wall) removeBuilding(o, false); }
   const b = { id: G.nextId++, type, x, y, w: d.w, h: d.h, hp: d.hp, maxhp: d.hp, worker: null, timer: 0, fire: 0, mask: 0,
     prod: type === 'smithy' ? G.smithDefault : null, built: G.time, dane: !!d.dane };
   for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
@@ -145,12 +148,36 @@ export const troops = () => G.units.filter(u => !u.dead && u.side === 0 && u.rol
 export const danes = () => G.units.filter(u => !u.dead && u.side === 1);
 export const housing = () => G.buildings.reduce((s, b) => s + (B[b.type].house || 0), 0);
 
-// passability
-function costSaxon(i) {
-  const m = G.map, t = m.ter[i]; if (t === T.WATER || m.rock[i]) return Infinity;
+// passability. How walls work:
+//  - Walls block everyone on the ground: Danes, peasants and troops alike.
+//  - Gates: your people walk through, Danes have to smash them (rams are best at it).
+//  - Troops climb up onto the wall-walk only at a gate or a tower (the stairs), then walk along the top.
+//  - Danes never climb. They hack through the cheapest bit of wall or gate between them and the Hall.
+function groundCost(i) { const m = G.map, t = m.ter[i]; return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1; }
+function costFolk(i) { // peasants: the ground and gates only
+  const m = G.map; if (m.ter[i] === T.WATER || m.rock[i]) return Infinity;
+  const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return Infinity;
+    if ((d.walk && !d.wall) || d.gate) return 1; return Infinity; }
+  return groundCost(i);
+}
+function costSaxon(i) { // troops: also the wall-walk and towers (see edgeTroop for how they get up there)
+  const m = G.map; if (m.ter[i] === T.WATER || m.rock[i]) return Infinity;
   const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return Infinity;
     if (d.walk || d.wall || d.gate || d.tower) return 1; return Infinity; }
-  return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1;
+  return groundCost(i);
+}
+// 0 = ground, 1 = wall-walk, 2 = gate or tower (stairs between the two)
+function lvl(i) { const s = G.map.struct[i]; if (s < 0) return 0; const b = G.bmap.get(s); if (!b || b.dane) return 0; const d = B[b.type];
+  return d.wall ? 1 : (d.gate || d.tower) ? 2 : 0; }
+const lvlOk = (a, b) => a === b || a === 2 || b === 2;
+function edgeTroop(a, b, first) {
+  const la = lvl(a); if (first && la === 1) return true; // already up on a wall: can hop down either side
+  const lb = lvl(b); if (!lvlOk(la, lb)) return false;
+  const W = G.W, ax = a % W, ay = (a / W) | 0, bx = b % W, by = (b / W) | 0;
+  if (ax !== bx && ay !== by) { // diagonal: both corners must allow it too
+    for (const c of [ay * W + bx, by * W + ax]) { const lc = lvl(c); if (!lvlOk(la, lc) || !lvlOk(lc, lb)) return false; }
+  }
+  return true;
 }
 function costDane(i) {
   const m = G.map, t = m.ter[i]; if (t === T.WATER || m.rock[i]) return Infinity;
@@ -159,20 +186,30 @@ function costDane(i) {
   return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1;
 }
 export function pathFor(u, tx, ty) {
-  return astar(G.map, u.x, u.y, tx, ty, u.side === 1 ? costDane : costSaxon);
+  if (u.side === 1) return astar(G.map, u.x, u.y, tx, ty, costDane);
+  if (u.role === 'troop') return astar(G.map, u.x, u.y, tx, ty, costSaxon, 6000, edgeTroop);
+  return astar(G.map, u.x, u.y, tx, ty, costFolk);
 }
 function approach(b, u) { // nearest walkable tile next to a building
   let best = null, bd = Infinity;
   for (let j = -1; j <= b.h; j++) for (let i = -1; i <= b.w; i++) {
     if (i >= 0 && i < b.w && j >= 0 && j < b.h) continue;
     const x = b.x + i, y = b.y + j; if (x < 0 || y < 0 || x >= G.W || y >= G.H) continue;
-    if (costSaxon(idx(x, y)) === Infinity) continue;
+    if (costFolk(idx(x, y)) === Infinity || lvl(idx(x, y))) continue;
     const d = Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y); if (d < bd) { bd = d; best = [x, y]; }
   }
   if (B[b.type].walk) return [b.x + (b.w >> 1), b.y + (b.h >> 1)];
   return best || [b.x, b.y + b.h];
 }
-function goTo(u, x, y) { u.path = pathFor(u, x, y); u.dest = [x + 0.5, y + 0.5]; }
+function goTo(u, x, y) {
+  u.path = pathFor(u, x, y); u.dest = [x + 0.5, y + 0.5];
+  // can't get there? (usually: walled in with no gate)
+  const end = u.path.length ? u.path[u.path.length - 1] : [u.x, u.y];
+  u.blocked = Math.hypot(end[0] - x - 0.5, end[1] - y - 0.5) > 1.6;
+  if (u.blocked && u.side === 0 && u.role === 'worker' && G.time - (G._walledT ?? -99) > 45) {
+    G._walledT = G.time; toast('Some workers are walled in! Put a Wooden Gate in your wall so they can get out.', 'warn', 7);
+  }
+}
 function nearestB(u, pred) {
   let best = null, bd = Infinity; for (const b of G.buildings) if (pred(b)) { const d = Math.hypot(b.x + b.w / 2 - u.x, b.y + b.h / 2 - u.y); if (d < bd) { bd = d; best = b; } }
   return best;
@@ -181,21 +218,42 @@ function nearestB(u, pred) {
 // ---------------------------------------------------------------- orders (player)
 export function orderMove(ids, tx, ty) {
   const us = [...ids].map(i => G.umap.get(i)).filter(u => u && !u.dead && u.role === 'troop');
-  const n = us.length; const cols = Math.ceil(Math.sqrt(n));
-  us.forEach((u, k) => {
-    let gx = Math.floor(tx + (k % cols) - (cols - 1) / 2), gy = Math.floor(ty + Math.floor(k / cols) - (cols - 1) / 2);
-    gx = Math.max(0, Math.min(G.W - 1, gx)); gy = Math.max(0, Math.min(G.H - 1, gy));
-    if (costSaxon(idx(gx, gy)) === Infinity) { gx = Math.floor(tx); gy = Math.floor(ty); }
-    goTo(u, gx, gy); u.guard = [gx + 0.5, gy + 0.5]; u.target = null; u.state = 'move'; u.ordered = true;
-  });
+  const n = us.length; if (!n) return 0;
+  const spots = formationSpots(Math.max(0, Math.min(G.W - 1, tx | 0)), Math.max(0, Math.min(G.H - 1, ty | 0)), n);
+  // nearest soldier takes the nearest free spot
+  const left = [...us]; let stuck = 0;
+  for (const [gx, gy] of spots) {
+    if (!left.length) break;
+    let bi = 0; for (let k = 1; k < left.length; k++) if (Math.hypot(left[k].x - gx, left[k].y - gy) < Math.hypot(left[bi].x - gx, left[bi].y - gy)) bi = k;
+    const u = left.splice(bi, 1)[0];
+    goTo(u, gx, gy); if (u.blocked) stuck++;
+    u.guard = [gx + 0.5, gy + 0.5]; u.target = null; u.rally = false; u.state = 'move'; u.ordered = true;
+  }
+  if (stuck && lvl(idx(tx | 0, ty | 0))) toast("Troops can't get up there: walls are climbed from a gate or tower joined to them.", 'warn', 6);
+  else if (stuck) toast("Some troops can't find a way there.", 'warn', 4);
   return n;
+}
+// Tiles for a group to stand on: if you tapped a wall or tower they line up along the wall-walk, else a block on the ground.
+function formationSpots(x, y, n) {
+  const start = idx(x, y); const up = lvl(start) > 0;
+  const want = (i) => costSaxon(i) !== Infinity && (lvl(i) > 0) === up;
+  const out = [], seen = new Set([start]), q = [start];
+  while (q.length && out.length < n) {
+    const c = q.shift(); if (want(c)) out.push([c % G.W, (c / G.W) | 0]);
+    const cx = c % G.W, cy = (c / G.W) | 0;
+    for (const [dx, dy] of DIRS) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= G.W || ny >= G.H) continue;
+      const ni = idx(nx, ny); if (seen.has(ni)) continue; seen.add(ni);
+      if (up ? lvl(ni) > 0 : (lvl(ni) === 0 && costSaxon(ni) !== Infinity && Math.hypot(nx - x, ny - y) < 6)) q.push(ni); }
+  }
+  while (out.length < n) out.push(out[out.length % Math.max(1, out.length)] || [x, y]); // more soldiers than spots: double up
+  return out;
 }
 export function orderAttack(ids, enemy) {
   for (const i of ids) { const u = G.umap.get(i); if (!u || u.dead || u.role !== 'troop') continue;
-    u.target = enemy.id; u.state = 'fight'; u.ordered = true; u.path = []; }
+    u.target = enemy.id; u.state = 'fight'; u.ordered = true; u.rally = false; u.path = []; }
 }
 export function orderStop(ids) {
-  for (const i of ids) { const u = G.umap.get(i); if (!u) continue; u.path = []; u.target = null; u.state = 'idle'; u.guard = [u.x, u.y]; }
+  for (const i of ids) { const u = G.umap.get(i); if (!u) continue; u.path = []; u.target = null; u.state = 'idle'; u.ordered = false; u.rally = false; u.guard = [u.x, u.y]; }
 }
 
 export function recruit(kind) {
@@ -431,8 +489,9 @@ function face(u, dx, dy) { // world dir -> screen dir; 'se' = down-right, 'ne' =
   const sx = dx - dy, sy = dx + dy; if (Math.abs(sx) + Math.abs(sy) < 1e-4) return;
   u.face = sy >= 0 ? 'se' : 'ne'; u.flip = sx < 0;
 }
-function elevAt(x, y) {
-  const b = bAt(x | 0, y | 0); if (!b || b.dane) return 0; const d = B[b.type];
+function elevAt(u) {
+  const b = bAt(u.x | 0, u.y | 0); if (!b || b.dane) return 0; const d = B[b.type];
+  if (d.gate && (u.role !== 'troop' || u.path.length)) return 0; // passing through the gateway
   return (d.wall || d.gate || d.tower) ? d.elev : 0;
 }
 function alfredNear(u) { return G.units.some(a => a.kind === 'alfred' && !a.dead && D(a, u) < 3.2); }
@@ -445,6 +504,7 @@ function hitUnit(att, tgt, dmg) {
   tgt.hp -= k; tgt.hitT = 0.15;
   if (att.side === 1 && tgt.side === 0 && tgt.role !== 'troop') raiseAlarm(tgt.x, tgt.y);
   if (tgt.side === 1 && !tgt.target && !U[tgt.kind].ram) tgt.target = att.id;
+  if (tgt.side === 0 && tgt.role === 'troop' && att.id && att.side === 1) fightBack(tgt, att);
   if (tgt.hp <= 0) killUnit(tgt, att);
 }
 export function killUnit(u, by) {
@@ -456,10 +516,19 @@ export function killUnit(u, by) {
   } }
   emit('death', u);
 }
+// a soldier who gets hit turns on whoever hit him (unless you've told him to march somewhere)
+function fightBack(u, att) {
+  if (u.state === 'move' && u.ordered) return;
+  const cur = u.target && G.umap.get(u.target);
+  if (cur && !cur.dead && (u.ordered || D(u, cur) < 2 || D(u, cur) <= D(u, att) + 1)) return; // already hitting someone: finish him first
+  const d = U[u.kind]; if (d.range > 1 && D(u, att) > d.range + (u.z > 0.5 ? 3 : 0)) return;
+  if (u.z > 0.5 && d.range <= 1 && D(u, att) > 1.7) return; // up on the wall: can't reach archers far below
+  u.target = att.id; u.state = 'fight'; u.ordered = false;
+}
 function raiseAlarm(x, y) { G.alarm = { x, y, t: G.time }; }
 function hitBuilding(att, b, dmg) {
   b.hp -= dmg; b.hitT = 0.2;
-  if (att.side === 1 && !b.dane) raiseAlarm(b.x + b.w / 2, b.y + b.h / 2);
+  if (att.side === 1 && !b.dane && !isDefense(b)) raiseAlarm(b.x + b.w / 2, b.y + b.h / 2); // hacking at a wall isn't an alarm: defenders wait behind it
   if (b.hp < b.maxhp * 0.5 && !isDefense(b)) b.fire = 1;
   if (b.hp <= 0) { if (b.type === 'campfire' || b.type === 'hearth') { b.hp = b.maxhp; return; } removeBuilding(b); }
 }
@@ -483,10 +552,10 @@ function shotsStep(dt) {
 function nearestEnemy(u, range, groundOnly) {
   let best = null, bd = range;
   for (const o of G.units) {
-    if (o.dead || o.side === u.side || o.hidden) continue;
-    if (groundOnly && o.z > 0.5) continue;
-    if (U[o.kind].ram && U[u.kind].range <= 1 && u.side === 0 && false) continue;
-    const d = D(u, o); if (d < bd) { bd = d; best = o; }
+    if (o.dead || o.side === u.side || o.hidden || o.fleeing) continue;
+    const d = D(u, o);
+    if (groundOnly && o.z > 0.5 && d > 1.7) continue; // can't climb: only hits defenders right above
+    if (d < bd) { bd = d; best = o; }
   }
   return best;
 }
@@ -495,7 +564,7 @@ function unitStep(u, dt) {
   u.at += dt; if (u.hitT) u.hitT = Math.max(0, u.hitT - dt);
   if (u.dead) return;
   u.cd = Math.max(0, u.cd - dt);
-  u.zT = u.side === 0 && !u.hidden ? elevAt(u.x, u.y) : 0;
+  u.zT = u.side === 0 && !u.hidden ? elevAt(u) : 0;
   u.z += (u.zT - u.z) * Math.min(1, dt * 8);
   if (u.role === 'scen') return;
   if (u.side === 1) return daneStep(u, dt);
@@ -507,7 +576,7 @@ function setAnim(u, a) { if (u.anim !== a) { u.anim = a; u.at = 0; } }
 
 function meleeOrShoot(u, tgt, dt) {
   const d = U[u.kind]; const dist = D(u, tgt);
-  const range = d.range > 1 ? d.range + (u.z > 0.5 ? (u.z > 1.8 ? 3 : 2) : 0) : 1.15 + (u.z > 0.5 ? 0.3 : 0);
+  const range = d.range > 1 ? d.range + (u.z > 0.5 ? (u.z > 1.8 ? 3 : 2) : 0) : 1.15 + (u.z > 0.5 || tgt.z > 0.5 ? 0.45 : 0);
   face(u, tgt.x - u.x, tgt.y - u.y);
   if (dist <= range) {
     u.path = [];
@@ -518,47 +587,77 @@ function meleeOrShoot(u, tgt, dt) {
   return false;
 }
 
+// Soldiers: march where you send them; otherwise fight any Dane nearby, rush to help when the town is attacked,
+// fight back when hit, and only walk back to their post once there are no Danes left close by.
 function troopStep(u, dt) {
   const d = U[u.kind];
   u.thinkT -= dt;
   let tgt = u.target ? G.umap.get(u.target) : null;
-  if (tgt && (tgt.dead || (tgt.side === u.side))) { tgt = null; u.target = null; if (u.state === 'fight') { u.state = 'idle'; u.ordered = false; } }
+  if (tgt && (tgt.dead || tgt.side === u.side || tgt.fleeing)) {
+    tgt = null; u.target = null;
+    if (u.ordered || u.rally) u.guard = [u.x, u.y]; // won that fight: this is the new post
+    if (u.state === 'fight') { u.state = 'idle'; u.ordered = false; u.rally = false; }
+  }
+  const marching = u.state === 'move' && u.ordered; // the player sent them: they go, and don't get distracted
+  const onWall = u.z > 0.5;
   if (u.thinkT <= 0) {
     u.thinkT = 0.35;
-    if (!tgt && u.state !== 'move') {
-      const r = d.range > 1 ? d.range + (u.z > 0.5 ? 3 : 0) : 5;
-      tgt = nearestEnemy(u, r, d.range <= 1 && u.z > 0.5 ? false : false);
-      if (tgt) { u.target = tgt.id; u.state = 'fight'; u.ordered = false; }
+    if (!marching) {
+      // look for the nearest Dane (switch to one that's much closer unless you picked the target)
+      const reach = d.range > 1 ? d.range + (onWall ? 3 : 0) : onWall ? 1.7 : 5;
+      const n = nearestEnemy(u, reach);
+      if (n && (!tgt || (!u.ordered && !u.rally && D(u, tgt) > 2 && D(u, n) < D(u, tgt) - 1.5)) && (d.range > 1 || canReach(u, n))) { tgt = n; u.target = n.id; u.state = 'fight'; u.ordered = false; }
+      // the alarm: Danes are burning the town or cutting down peasants, so troops rush to help.
+      // Archers up on a wall or tower stay at their post; swordsmen and spearmen come down to help.
+      const A = G.alarm;
+      if (!tgt && !(onWall && d.range > 1) && A && G.time - A.t < 2 && Math.hypot(u.x - A.x, u.y - A.y) < 24) {
+        let best = null, bd = 8;
+        for (const o of G.units) { if (o.dead || o.side !== 1 || o.hidden || o.fleeing) continue; const dd = Math.hypot(o.x - A.x, o.y - A.y); if (dd < bd) { bd = dd; best = o; } }
+        if (best) { tgt = best; u.target = best.id; u.state = 'fight'; u.ordered = false; u.rally = true; }
+      }
+      // don't chase one Dane miles from your post (a closer one gets picked up above instead)
+      if (tgt && !u.ordered && !u.rally && Math.hypot(tgt.x - u.guard[0], tgt.y - u.guard[1]) > 14) { tgt = null; u.target = null; u.state = 'idle'; }
+      // nothing left nearby: walk back to the post
+      if (!tgt && !u.path.length && (u.state === 'idle' || u.state === 'return') && Math.hypot(u.x - u.guard[0], u.y - u.guard[1]) > 1.5 && G.time > (u.retT || 0)) {
+        u.retT = G.time + 3; u.state = 'return'; goTo(u, u.guard[0] | 0, u.guard[1] | 0);
+      }
     }
-    // the alarm: Danes are burning the town or cutting down peasants, so idle troops rush to help.
-    // Archers already up on a wall or tower stay put.
-    const A = G.alarm;
-    if (!tgt && u.state !== 'move' && A && G.time - A.t < 2 && !(d.range > 1 && u.z > 0.5) && Math.hypot(u.x - A.x, u.y - A.y) < 24) {
-      let best = null, bd = 8;
-      for (const o of G.units) { if (o.dead || o.side !== 1 || o.hidden) continue; const dd = Math.hypot(o.x - A.x, o.y - A.y); if (dd < bd) { bd = dd; best = o; } }
-      if (best) { tgt = best; u.target = best.id; u.state = 'fight'; u.ordered = true; }
-    }
-    // leash for auto-fights
-    if (tgt && !u.ordered && Math.hypot(u.x - u.guard[0], u.y - u.guard[1]) > 8) { u.target = null; tgt = null; u.state = 'move'; goTo(u, u.guard[0] | 0, u.guard[1] | 0); }
   }
   if (tgt) {
     if (meleeOrShoot(u, tgt, dt)) return;
-    if (d.range > 1 && !u.ordered && u.z > 0.5) { setAnim(u, 'idle'); return; } // archers on walls hold position
-    if (!u.path.length || (u.repath = (u.repath || 0) - dt) <= 0) { u.repath = 0.7; u.path = pathFor(u, tgt.x, tgt.y); if (!u.path.length) u.path = [[tgt.x, tgt.y]]; }
-    moveAlong(u, dt); return;
+    // on a wall and not told otherwise: hold the wall and let them come
+    if (onWall && !u.ordered && !u.rally) { setAnim(u, 'idle'); if (D(u, tgt) > (d.range > 1 ? d.range + 4 : 2.5)) { u.target = null; u.state = 'idle'; } return; }
+    if (!u.path.length || (u.repath = (u.repath || 0) - dt) <= 0) { u.repath = 0.6; u.path = pathFor(u, tgt.x, tgt.y); }
+    if (!u.path.length) { // no route to their tile (e.g. a Dane hacking at a building edge): close in directly unless a wall is in the way
+      const dist = D(u, tgt), nx = u.x + (tgt.x - u.x) / dist * 0.5, ny = u.y + (tgt.y - u.y) / dist * 0.5;
+      const a = idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0)), b = idx(Math.max(0, Math.min(G.W - 1, nx | 0)), Math.max(0, Math.min(G.H - 1, ny | 0)));
+      if (dist < 3 && (a === b || lvlOk(lvl(a), lvl(b)))) u.path = [[tgt.x, tgt.y]];
+      else { setAnim(u, 'idle'); return; } // a wall in the way: wait for them here
+    }
+    moveAlong(u, dt); separate(u, dt); return;
   }
   if (u.path.length) { moveAlong(u, dt); separate(u, dt); return; }
-  if (u.state === 'move') { u.state = 'idle'; u.ordered = false; }
+  if (u.state === 'move' || u.state === 'return') { u.state = 'idle'; u.ordered = false; }
   if (u.anim !== 'attack' || u.at > 0.5) setAnim(u, 'idle');
   separate(u, dt);
 }
 
+// On their own, soldiers don't march out of the gate and all the way round a wall to reach a Dane on the far side.
+// They wait for him behind the wall (you can still order them out).
+function canReach(u, o) {
+  const dist = D(u, o); if (dist < 1.7) return true;
+  const p = pathFor(u, o.x, o.y); if (!p.length) return false;
+  const e = p[p.length - 1];
+  return Math.hypot(e[0] - o.x, e[1] - o.y) < 1.7 && p.length <= dist * 1.6 + 3;
+}
 function separate(u, dt) {
   for (const o of G.units) {
     if (o === u || o.dead || o.hidden || o.side !== u.side) continue;
     const dx = u.x - o.x, dy = u.y - o.y, d2 = dx * dx + dy * dy;
     if (d2 < 0.12 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.35 - d) * dt * 2; const nx = u.x + dx / d * push, ny = u.y + dy / d * push;
-      const c = u.side === 1 ? costDane : costSaxon; if (c(idx(Math.min(G.W - 1, Math.max(0, nx | 0)), Math.min(G.H - 1, Math.max(0, ny | 0)))) < 5) { u.x = nx; u.y = ny; } }
+      const a = idx(Math.min(G.W - 1, Math.max(0, u.x | 0)), Math.min(G.H - 1, Math.max(0, u.y | 0))), b = idx(Math.min(G.W - 1, Math.max(0, nx | 0)), Math.min(G.H - 1, Math.max(0, ny | 0)));
+      const ok = a === b || (u.side === 1 ? costDane(b) < 2 : u.role === 'troop' ? costSaxon(b) < 5 && edgeTroop(a, b, false) : costFolk(b) < 5);
+      if (ok) { u.x = nx; u.y = ny; } }
   }
 }
 
@@ -576,7 +675,7 @@ function peasantStep(u, dt) {
       u.wanderT = 3 + Math.random() * 5;
       const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.6;
       const x = Math.floor(cf.x + 0.5 + Math.cos(a) * r), y = Math.floor(cf.y + 0.5 + Math.sin(a) * r);
-      if (x >= 0 && y >= 0 && x < G.W && y < G.H && costSaxon(idx(x, y)) < 5) u.path = [[x + 0.3 + Math.random() * 0.4, y + 0.3 + Math.random() * 0.4]];
+      if (x >= 0 && y >= 0 && x < G.W && y < G.H && costFolk(idx(x, y)) < 5) u.path = [[x + 0.3 + Math.random() * 0.4, y + 0.3 + Math.random() * 0.4]];
     }
     return;
   }
@@ -672,7 +771,7 @@ function daneStep(u, dt) {
     const n = nearestEnemy(u, r, d.range <= 1);
     if (n && (!tgt || D(u, n) < D(u, tgt) - 1)) { tgt = n; u.target = n.id; }
     if (tgt && D(u, tgt) > 9) { tgt = null; u.target = null; }
-    if (tgt && d.range <= 1 && tgt.z > 0.5) { tgt = null; u.target = null; }
+    if (tgt && d.range <= 1 && tgt.z > 0.5 && D(u, tgt) > 1.7) { tgt = null; u.target = null; }
   }
   if (tgt) {
     if (meleeOrShoot(u, tgt, dt)) return;

@@ -191,13 +191,24 @@ function showSelInfo() {
   if (!us.length) { $('info').hidden = true; return; }
   const counts = {}; us.forEach(u => counts[u.kind] = (counts[u.kind] || 0) + 1);
   const hp = us.reduce((s, u) => s + u.hp, 0) / us.reduce((s, u) => s + u.maxhp, 0);
+  // pick part of the army: every archer, every thegn...
+  const army = {}; troops().forEach(u => army[u.kind] = (army[u.kind] || 0) + 1);
+  const only = Object.keys(counts).length === 1 ? Object.keys(counts)[0] : null;
+  const chip = (kind, label, n) => h('button', { class: 'chip' + ((kind ? only === kind && counts[kind] === n : us.length === troops().length) ? ' on' : ''),
+    title: kind ? `Select every ${U[kind].name}` : 'Select the whole army', onclick: () => { selectKind(kind); sfx('click'); } },
+    kind ? thumb(`u_${kind}_se_idle0`, 22, 0) : null, `${label} ${n}`);
+  const kinds = ['spearman', 'archer', 'thegn', 'alfred'].filter(k => army[k]);
   panel(h('h3', {}, us.length === 1 ? U[us[0].kind].name : `${us.length} troops`),
     h('div', { class: 'hp' }, h('i', { style: `width:${hp * 100}%` })),
     h('p', {}, Object.entries(counts).map(([k, n]) => `${n} × ${U[k].name}`).join(', ')),
+    kinds.length > 1 ? h('div', { class: 'chips' }, chip(null, 'All', troops().length), ...kinds.map(k => chip(k, U[k].plural, army[k]))) : null,
     us.length === 1 && U[us[0].kind].desc ? h('p', {}, h('i', {}, U[us[0].kind].desc)) : null,
-    h('p', {}, h('b', {}, 'Tap the ground '), 'to march there. ', h('b', {}, 'Tap a Dane '), 'to attack. ', h('b', {}, 'Tap a wall or tower '), 'to man it.'),
+    h('p', {}, h('b', {}, 'Tap the ground '), 'to march there. ', h('b', {}, 'Tap a Dane '), 'to attack. ', h('b', {}, 'Tap a wall, gate or tower '), 'to man it (they climb up at a gate or tower).'),
     h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { orderStop(G.sel); sfx('click'); } }, 'Hold here'),
       h('button', { class: 'btn small ghost', onclick: () => { G.sel.clear(); emit('select'); } }, 'Deselect')));
+}
+export function selectKind(kind) {
+  G.sel.clear(); troops().filter(t => !kind || t.kind === kind).forEach(t => G.sel.add(t.id)); view.selB = null; emit('select');
 }
 function showUnitInfo(u) {
   const d = U[u.kind];

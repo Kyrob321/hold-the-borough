@@ -167,6 +167,7 @@ function command(px, py) {
   const [wx, wy] = toWorld(px, py);
   const n = orderMove(G.sel, wx, wy); if (n) { view.flash.push({ x: wx, y: wy, t: 0 }); emit('order', 'move'); }
 }
+const lastTap = { id: null, t: 0 };
 function tap(px, py, type) {
   const [wx, wy] = toWorld(px, py);
   if (tool.kind === 'build') {
@@ -186,6 +187,10 @@ function tap(px, py, type) {
   if (G.cakes && G.cakes.on) { const hb = buildingAt(px, py); if (hb && hb.type === 'hearth') { view.selB = hb.id; emit('select'); return; } }
   const u = unitAt(px, py);
   if (u && u.side === 0 && u.role === 'troop') {
+    // double-tap a soldier: select every soldier of that kind (all archers, all thegns...)
+    const now = performance.now();
+    if (lastTap.id === u.id && now - lastTap.t < 400) { lastTap.id = null; G.sel.clear(); for (const t of G.units) if (!t.dead && t.side === 0 && t.role === 'troop' && t.kind === u.kind) G.sel.add(t.id); view.selB = null; emit('select'); return; }
+    lastTap.id = u.id; lastTap.t = now;
     if (G.sel.has(u.id) && G.sel.size === 1) { G.sel.clear(); }
     else if (type === 'mouse' && (window.event?.shiftKey)) G.sel.add(u.id);
     else { G.sel.clear(); G.sel.add(u.id); }

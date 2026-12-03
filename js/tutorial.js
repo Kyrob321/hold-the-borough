@@ -34,12 +34,16 @@ export const PAGES = () => [
   { t: 'Your army', s: 'u_spearman_se_idle0', p: [
     'Build a Muster Ground (Army tab), then call up soldiers. Each one needs an idle peasant plus weapons: Spearman (a spear), Archer (a bow + 2 silver), Thegn (a sword + 10 silver).',
     touch() ? 'Tap a soldier to select it, or tap ⚔ Troops for everyone. To select a group, press and hold on the map, then drag a box.' : 'Click a soldier, drag a box around several, or press ⚔ Troops for everyone.',
+    'Want just part of the army? Double-tap a soldier to pick every soldier of that kind, or use the All / Spearmen / Archers / Thegns buttons in the troop panel.',
     'Then tap the ground to march, tap a Dane to attack, or tap a wall or tower to stand on it.',
+    'Soldiers left alone fight any Dane that comes near, fight back when hit, and run to help when Danes attack the town. Once the Danes are gone they walk back to their post.',
     'Troops near King Alfred hit 25% harder. (★ marks heroes.)' ] },
   { t: 'Walls and towers', s: 'w_pal_10', p: [
-    'Palisades (wood) and Stone Walls block the Danes. They have to hack through, which takes time.',
-    'Gates let your own people through. Watchtowers and Stone Towers are tall.',
-    'Troops standing on walls and towers are safe from axes, take less damage, and archers up there shoot much further!' ] },
+    'Palisades (wood) and Stone Walls block everyone on the ground: Danes, and your own people too!',
+    'Put a Gate in the wall (pick a gate and tap a wall piece to swap it). Your folk walk through; Danes have to smash it. Battering Rams are best at that.',
+    'Troops climb onto the wall at a gate or tower, then walk along the top. Tap a wall to man it. Towers can go straight into a wall line too.',
+    'Up there they take less damage, archers shoot much further, and Danes can only swing at them while hacking at that bit of wall.',
+    'Danes never climb. They hack through the weakest bit of wall between them and your Hall, so keep it strong all the way round.' ] },
   { t: 'The Danes are coming!', s: 'u_raider_se_idle0', p: [
     'A horn means a raid is coming next month. Danes march along the roads or row longships up the river and jump ashore.',
     "You can pay the Danegeld (silver) to make them go away... but every time you pay, they come back bigger and greedier.",
@@ -81,9 +85,10 @@ function makeSteps(startTroops) {
     { text: () => "See the peasants walk off to work? Idle ones wait at the campfire, and new folk only come if they're happy. Tap the <b>♥ heart</b> to open the Reeve's table.", hl: ['#popBtn'], done: () => G._reeveOpened },
     { text: () => 'More bread and lower taxes = happier people. Keep popularity at <b>50 or more</b> or folk will leave! Close the table when you are ready.', next: true },
     { text: () => 'The Danes will come. Build some walls: <b>Walls</b> tab → <b>Palisade</b>, then <b>drag</b> across the map to draw a line (at least 6 pieces).', hl: ['.tab[data-cat=walls]', '.card[data-b=palisade]'], done: () => count('palisade') >= 6 },
+    { text: () => "Walls stop <b>everyone</b>, even your own folk! Pick a <b>Wooden Gate</b> (Walls tab) and tap a piece of your palisade to swap it for a gate. Your troops climb onto the wall there too.", hl: ['.tab[data-cat=walls]', '.card[data-b=woodgate]'], done: () => count('woodgate') + count('stonegate') >= 1 },
     { text: () => 'Now an army. In the <b>Army</b> tab, build a <b>Muster Ground</b>.', hl: ['.tab[data-cat=army]', '.card[data-b=muster]'], done: () => count('muster') >= 1 },
     { text: () => 'Call up <b>2 more spearmen</b>: use the Call Spearman card (it needs a spear and an idle peasant at the campfire).', hl: ['.card[data-u=spearman]'], done: () => troops().filter(t => t.kind !== 'alfred').length >= startTroops + 2 },
-    { text: () => `Tap <b>⚔ Troops</b> to select the whole army, then ${touch() ? 'tap' : 'click'} the ground to march them, or tap your palisade to put them on the wall.`, hl: ['#troopsBtn'], done: () => G._ordered },
+    { text: () => `Tap <b>⚔ Troops</b> to select the whole army, then ${touch() ? 'tap' : 'click'} the ground to march them, or tap your palisade to put them on the wall. (Double-tap one soldier to pick all of that kind.)`, hl: ['#troopsBtn'], done: () => G._ordered },
     { text: () => 'When you hear the horn, Danes are coming next month. You can pay the <b>Danegeld</b> to send them away, but they come back bigger and greedier! Or fight: archers on walls are deadly.', next: true },
     { text: () => "Last tips: a <b>Quarry</b> on grey ground gives stone for stone walls. <b>Barley Farm → Alehouse</b> makes ale (happy people). A <b>Smithy</b> makes weapons. Tap <b>?</b> any time for help. Good luck, my lord!", next: true, last: true },
   ];

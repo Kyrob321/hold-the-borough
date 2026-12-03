@@ -163,7 +163,7 @@ export const SCENARIOS = [
             }
             if (g.relief) return;
             const wave = 8 - m; // 1..7
-            const list = [...Array(3 + wave).fill('raider')];
+            const list = [...Array(2 + Math.ceil(wave * 0.75)).fill('raider')]; // eased a little once walls really block (my pick)
             for (let i = 0; i < Math.floor(wave / 2); i++) list.push('danearcher');
             if (wave >= 4) list.push('berserker');
             if (wave >= 6) list.push('berserker');

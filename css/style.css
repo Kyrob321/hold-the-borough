@@ -183,3 +183,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   .card canvas { width: 36px !important; height: 36px !important; }
   #mini { width: 90px; height: 90px; }
 }
+/* army part-selection chips */
+#info .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+#info .chip { display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px 3px 5px; min-height: 32px; border: 2px solid var(--ink); border-radius: 16px;
+  background: #fff8e6; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer; }
+#info .chip.on { background: var(--gold); }
+#info .chip canvas { width: 22px; height: 22px; }

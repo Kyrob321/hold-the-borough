@@ -129,8 +129,8 @@ class Heap {
   get size() { return this.k.length; }
 }
 
-// cost(i) -> Infinity for blocked, else >= 1
-export function astar(m, sx, sy, tx, ty, cost, maxNodes = 6000) {
+// cost(i) -> Infinity for blocked, else >= 1. edge(from, to, fromStart) -> false forbids that step (climbing onto walls).
+export function astar(m, sx, sy, tx, ty, cost, maxNodes = 6000, edge = null) {
   const W = m.W, H = m.H;
   sx |= 0; sy |= 0; tx = Math.max(0, Math.min(W - 1, tx | 0)); ty = Math.max(0, Math.min(H - 1, ty | 0));
   if (sx === tx && sy === ty) return [[tx + 0.5, ty + 0.5]];
@@ -145,7 +145,8 @@ export function astar(m, sx, sy, tx, ty, cost, maxNodes = 6000) {
     for (const [dx, dy, dc] of DIRS) {
       const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       const ni = ny * W + nx; let k = cost(ni); if (k === Infinity) continue;
-      if (dx && dy && (cost(cy * W + nx) === Infinity || cost(ny * W + cx) === Infinity)) continue;
+      if (dx && dy && (cost(cy * W + nx) > 3 || cost(ny * W + cx) > 3)) continue; // no squeezing diagonally past wall corners
+      if (edge && !edge(c, ni, c === s)) continue;
       const ng = gc + dc * k;
       if (ng < (g.get(ni) ?? Infinity)) { g.set(ni, ng); from.set(ni, c); open.push(ng + Math.hypot(tx - nx, ty - ny), ni); }
     }
@@ -164,7 +165,7 @@ export function flowField(m, targets, cost) {
     for (const [dx, dy, dc] of DIRS) {
       const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       const ni = ny * W + nx; const k = cost(ni); if (k === Infinity) continue;
-      if (dx && dy && (cost(cy * W + nx) === Infinity || cost(ny * W + cx) === Infinity)) continue;
+      if (dx && dy && (cost(cy * W + nx) > 3 || cost(ny * W + cx) > 3)) continue; // no squeezing diagonally past wall corners
       const nd = dc0 + dc * k; if (nd < dist[ni]) { dist[ni] = nd; open.push(nd, ni); }
     }
   }
