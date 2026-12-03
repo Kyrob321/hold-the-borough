@@ -40,6 +40,8 @@ export const PAGES = () => [
     'Troops near King Alfred hit 25% harder. (★ marks heroes.)' ] },
   { t: 'Walls and towers', s: 'w_pal_10', p: [
     'Palisades (wood) and Stone Walls block everyone on the ground: Danes, and your own people too!',
+    'Drawing walls: drag to sketch a plan, drag again from its end to add a corner, then tap ✓ Build. ✕ (or Esc) throws the plan away.',
+    'Changing walls: draw Stone Wall over a palisade to upgrade it. With ⛏ Remove, drag along a wall to knock down a whole stretch (half the cost back).',
     'Put a Gate in the wall (pick a gate and tap a wall piece to swap it). Your folk walk through; Danes have to smash it. Battering Rams are best at that.',
     'Troops climb onto the wall at a gate or tower, then walk along the top. Tap a wall to man it. Towers can go straight into a wall line too.',
     'Up there they take less damage, archers shoot much further, and Danes can only swing at them while hacking at that bit of wall.',
@@ -84,7 +86,7 @@ function makeSteps(startTroops) {
     { text: () => 'Our people need roofs. In the <b>Town</b> tab, build a <b>House</b>. Each house lets 8 more people move in.', hl: ['.tab[data-cat=town]', '.card[data-b=house]'], done: () => count('house') >= 1 },
     { text: () => "See the peasants walk off to work? Idle ones wait at the campfire, and new folk only come if they're happy. Tap the <b>♥ heart</b> to open the Reeve's table.", hl: ['#popBtn'], done: () => G._reeveOpened },
     { text: () => 'More bread and lower taxes = happier people. Keep popularity at <b>50 or more</b> or folk will leave! Close the table when you are ready.', next: true },
-    { text: () => 'The Danes will come. Build some walls: <b>Walls</b> tab → <b>Palisade</b>, then <b>drag</b> across the map to draw a line (at least 6 pieces).', hl: ['.tab[data-cat=walls]', '.card[data-b=palisade]'], done: () => count('palisade') >= 6 },
+    { text: () => 'The Danes will come. Build some walls: <b>Walls</b> tab → <b>Palisade</b>, then <b>drag</b> across the map to draw a line (at least 6 pieces) and tap <b>✓ Build</b>. Not happy with it? Tap <b>✕</b> and draw again.', hl: ['.tab[data-cat=walls]', '.card[data-b=palisade]'], done: () => count('palisade') >= 6 },
     { text: () => "Walls stop <b>everyone</b>, even your own folk! Pick a <b>Wooden Gate</b> (Walls tab) and tap a piece of your palisade to swap it for a gate. Your troops climb onto the wall there too.", hl: ['.tab[data-cat=walls]', '.card[data-b=woodgate]'], done: () => count('woodgate') + count('stonegate') >= 1 },
     { text: () => 'Now an army. In the <b>Army</b> tab, build a <b>Muster Ground</b>.', hl: ['.tab[data-cat=army]', '.card[data-b=muster]'], done: () => count('muster') >= 1 },
     { text: () => 'Call up <b>2 more spearmen</b>: use the Call Spearman card (it needs a spear and an idle peasant at the campfire).', hl: ['.card[data-u=spearman]'], done: () => troops().filter(t => t.kind !== 'alfred').length >= startTroops + 2 },

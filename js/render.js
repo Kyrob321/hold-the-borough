@@ -267,13 +267,13 @@ function footTiles() {
 function drawGhostFoot(c) {
   for (const [x, y, ok] of footTiles()) {
     const [sx, sy] = toScreen(x + 0.5, y + 0.5); const z = cam.z;
-    c.fillStyle = ok ? 'rgba(120,220,90,.35)' : 'rgba(230,70,50,.4)';
+    c.fillStyle = view.ghost.remove ? (ok ? 'rgba(255,110,30,.55)' : 'rgba(0,0,0,0)') : ok ? 'rgba(120,220,90,.35)' : 'rgba(230,70,50,.4)';
     c.beginPath(); c.moveTo(sx, sy - TH / 2 * z); c.lineTo(sx + TW / 2 * z, sy); c.lineTo(sx, sy + TH / 2 * z); c.lineTo(sx - TW / 2 * z, sy); c.closePath(); c.fill();
   }
 }
 function drawGhost(c) {
   const g = view.ghost; const d = B[g.type];
-  if (g.line) { for (const [x, y] of g.line) { const [sx, sy] = toScreen(x + 0.5, y + 0.5); draw(c, (d.wall === 'pal' ? 'w_pal_' : 'w_stone_') + 0, sx, sy, cam.z, false, 0.55); } return; }
+  if (g.line) { if (g.remove) return; for (const [x, y] of g.line) { const [sx, sy] = toScreen(x + 0.5, y + 0.5); draw(c, (d.wall === 'pal' ? 'w_pal_' : 'w_stone_') + 0, sx, sy, cam.z, false, 0.55); } return; }
   let name = d.sprite; if (d.wall) name = (d.wall === 'pal' ? 'w_pal_0' : 'w_stone_0'); if (d.gate) name = `g_${d.gate}_x`;
   const [sx, sy] = toScreen(g.x + d.w / 2, g.y + d.h / 2);
   draw(c, name, sx, sy, cam.z, false, 0.6);

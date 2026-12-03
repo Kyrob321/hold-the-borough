@@ -64,6 +64,7 @@ export function canPlace(type, x, y) {
     const k = idx(x + i, y + j), t = m.ter[k];
     if (m.struct[k] >= 0) { const o = G.bmap.get(m.struct[k]); // a gate or tower can go straight into a wall line
       if ((d.gate || d.tower) && o && !o.dane && B[o.type].wall) continue;
+      if (d.wall === 'stone' && o && o.type === 'palisade') continue; // upgrade wood to stone
       return { ok: false, why: 'Something is already built here' }; }
     if (t === T.WATER) return { ok: false, why: "Can't build on water" };
     if (t === T.MARSH && !d.wall) return { ok: false, why: 'Too boggy to build here' };
@@ -86,7 +87,7 @@ export function placeBuilding(type, x, y, free = false) {
     if (!afford(d.cost)) return { ok: false, why: 'Not enough ' + Object.keys(d.cost).filter(k => G.res[k] < d.cost[k]).join(' and ') };
     pay(d.cost);
   }
-  if (d.gate || d.tower) for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const o = bAt(x + i, y + j); if (o && B[o.type].wall) removeBuilding(o, false); }
+  if (d.gate || d.tower || d.wall === 'stone') for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const o = bAt(x + i, y + j); if (o && B[o.type].wall && o.type !== type) demolish(o); }
   const b = { id: G.nextId++, type, x, y, w: d.w, h: d.h, hp: d.hp, maxhp: d.hp, worker: null, timer: 0, fire: 0, mask: 0,
     prod: type === 'smithy' ? G.smithDefault : null, built: G.time, dane: !!d.dane };
   for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {

@@ -1,5 +1,5 @@
 // Mouse, keyboard and touch input.
-import { G, emit, bAt, orderMove, orderAttack, placeBuilding, canPlace, demolish, afford, isDefense } from './game.js';
+import { G, emit, bAt, orderMove, orderAttack, placeBuilding, canPlace, demolish, afford, isDefense, toast } from './game.js';
 import { B, U } from './data.js';
 import { cam, view, toWorld, toScreen, clampCam, iso } from './render.js';
 
@@ -38,7 +38,8 @@ export function inputTick(dt) {
 function key(e) {
   if (e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase(); keys.add(k);
-  if (k === 'escape') { setTool(null); G.sel.clear(); view.selB = null; emit('select'); }
+  if (k === 'escape') { if (view.ghost && view.ghost.line) { cancelPlan(); return; } setTool(null); G.sel.clear(); view.selB = null; emit('select'); }
+  if (k === 'enter' && view.ghost && view.ghost.line) { e.preventDefault(); place(); }
   if (k === ' ') { e.preventDefault(); emit('togglePause'); }
   if (k === '1' || k === '2' || k === '3') emit('speed', +k);
   if (k === 'delete') { const b = view.selB && G.bmap.get(view.selB); if (b && !B[b.type].fixed) { demolish(b); view.selB = null; emit('select'); } }
@@ -59,7 +60,11 @@ function down(e) {
   const p = ptrs.get(e.pointerId);
   if (e.pointerType === 'mouse' && (e.button === 1 || (e.button === 2 && !G.sel.size))) { gesture = { k: 'pan' }; return; }
   if (e.pointerType === 'mouse' && e.button === 2) { gesture = { k: 'rclick' }; return; }
-  if (tool.kind === 'build' && B[tool.type].drag) { const [wx, wy] = toWorld(p.x, p.y); gesture = { k: 'wall', x0: wx | 0, y0: wy | 0 }; updateWallLine(wx, wy); return; }
+  if (tool.kind === 'build' && B[tool.type].drag) { const [wx, wy] = toWorld(p.x, p.y); startLine(wx, wy, false); updateWallLine(wx, wy); return; }
+  if (tool.kind === 'demolish') { // drag across walls to plan knocking a stretch down
+    const [wx, wy] = toWorld(p.x, p.y); const b = bAt(wx | 0, wy | 0);
+    if (b && isDefense(b) && !B[b.type].fixed) { startLine(wx, wy, true); updateWallLine(wx, wy); return; }
+  }
   gesture = { k: 'maybe' };
   if (e.pointerType !== 'mouse') gesture.longT = setTimeout(() => { if (gesture && gesture.k === 'maybe') { gesture = { k: 'box' }; view.box = [p.sx, p.sy, p.x, p.y]; emit('haptic'); } }, 420);
 }
@@ -91,7 +96,9 @@ function up(e) {
   const g = gesture;
   if (g.k === 'pinch') { if (!ptrs.size) gesture = null; return; }
   gesture = null;
-  if (g.k === 'wall') { commitWall(); return; }
+  if (g.k === 'wall') { // a short tap in remove mode is a normal single knock-down
+    if (g.remove && view.ghost && view.ghost.line.length === 1 && !(view.ghost.base || []).length) { view.ghost = null; tap(p.x, p.y, p.type); return; }
+    planReady(); return; }
   if (g.k === 'box') { boxSelect(view.box); view.box = null; return; }
   if (g.k === 'rclick') { command(p.x, p.y); return; }
   if (g.k === 'maybe') tap(p.x, p.y, p.type);
@@ -107,27 +114,53 @@ function setGhost(wx, wy) {
   const c = canPlace(tool.type, x, y);
   view.ghost = { type: tool.type, x, y, ok: c.ok && afford(d.cost), why: c.ok ? (afford(d.cost) ? '' : 'Not enough materials') : c.why };
 }
+// Walls are drawn as a plan first: drag to draw, drag again from the plan's end to add a corner,
+// then ✓ Build (or Enter). ✕ / Esc throws the plan away. Starting a drag anywhere else starts a new plan.
+// In ⛏ Remove mode the same works for knocking down a stretch of wall.
+function startLine(wx, wy, remove) {
+  const x = wx | 0, y = wy | 0; const old = view.ghost && view.ghost.line && !!view.ghost.remove === remove && (remove || view.ghost.type === tool.type) ? view.ghost : null;
+  const last = old && old.line[old.line.length - 1];
+  const extend = last && Math.abs(last[0] - x) <= 1 && Math.abs(last[1] - y) <= 1;
+  gesture = { k: 'wall', remove, x0: extend ? last[0] : x, y0: extend ? last[1] : y, base: extend ? old.line.slice(0, -1) : [] };
+  emit('ghost', null);
+}
 function updateWallLine(wx, wy) {
-  const g = gesture; const x1 = wx | 0, y1 = wy | 0;
+  const g = gesture; const x1 = Math.max(0, Math.min(G.W - 1, wx | 0)), y1 = Math.max(0, Math.min(G.H - 1, wy | 0));
   // straight lines along a grid axis or a diagonal staircase
-  const line = []; let x = g.x0, y = g.y0; line.push([x, y]);
+  const seg = []; let x = g.x0, y = g.y0; seg.push([x, y]);
   let n = 0;
   while ((x !== x1 || y !== y1) && n++ < 80) {
     const dx = Math.sign(x1 - x), dy = Math.sign(y1 - y);
     if (dx && dy) { if (Math.abs(x1 - x) >= Math.abs(y1 - y)) x += dx; else y += dy; } else { x += dx; y += dy; }
-    line.push([x, y]);
+    seg.push([x, y]);
+  }
+  const line = [...g.base]; for (const t of seg) if (!line.some(([a, b]) => a === t[0] && b === t[1])) line.push(t);
+  setPlan(line, g.remove);
+}
+function setPlan(line, remove) {
+  if (remove) {
+    const ok = line.map(([xx, yy]) => { const b = bAt(xx, yy); return !!(b && isDefense(b) && !B[b.type].fixed); });
+    view.ghost = { remove: true, type: 'palisade', line, okAt: (xx, yy) => ok[line.findIndex(([a, b]) => a === xx && b === yy)], spent: ok.filter(Boolean).length, ok: ok.some(Boolean) };
+    return;
   }
   const d = B[tool.type]; let budget = Infinity;
   for (const [k, v] of Object.entries(d.cost)) budget = Math.min(budget, Math.floor(G.res[k] / v));
   let spent = 0;
-  const okAt = (xx, yy) => { const c = canPlace(tool.type, xx, yy); return c.ok; };
-  const ok = line.map(([xx, yy]) => { const o = okAt(xx, yy) && spent < budget; if (o) spent++; return o; });
-  view.ghost = { type: tool.type, line, okAt: (xx, yy) => ok[line.findIndex(([a, b]) => a === xx && b === yy)], spent };
+  const ok = line.map(([xx, yy]) => { const o = canPlace(tool.type, xx, yy).ok && spent < budget; if (o) spent++; return o; });
+  view.ghost = { type: tool.type, line, okAt: (xx, yy) => ok[line.findIndex(([a, b]) => a === xx && b === yy)], spent, ok: spent > 0,
+    why: spent ? '' : budget < 1 ? 'Not enough materials' : "Can't build there" };
 }
-function commitWall() {
+function planReady() { const g = view.ghost; if (!g || !g.line) return; setPlan(g.line, g.remove); emit('ghost', view.ghost); }
+export function cancelPlan() { view.ghost = null; emit('ghost', null); }
+function commitPlan() {
   const g = view.ghost; if (!g || !g.line) return;
+  setPlan(g.line, g.remove); // re-check: things may have changed since it was drawn
   let n = 0, why = '';
-  for (const [x, y] of g.line) { if (!g.okAt(x, y)) continue; const r = placeBuilding(tool.type, x, y); if (r.ok) n++; else why = r.why; }
+  if (g.remove) {
+    for (const [x, y] of g.line) { const b = bAt(x, y); if (b && isDefense(b) && !B[b.type].fixed && demolish(b)) n++; }
+    view.ghost = null; emit('ghost', null); emit('removedLine', n); return;
+  }
+  for (const [x, y] of g.line) { if (!view.ghost.okAt(x, y)) continue; const r = placeBuilding(tool.type, x, y); if (r.ok) n++; else why = r.why; }
   view.ghost = null;
   emit('placed', { type: tool.type, n, why });
 }
@@ -210,6 +243,7 @@ function tap(px, py, type) {
 }
 export function place() {
   const g = view.ghost; if (!g) return;
+  if (g.line) return commitPlan();
   const r = placeBuilding(tool.type, g.x, g.y);
   emit('placed', { type: tool.type, n: r.ok ? 1 : 0, why: r.why, b: r.b });
   if (r.ok) { view.ghost = null; if (!isTouch()) { /* keep tool for quick repeat */ } }

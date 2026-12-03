@@ -3,7 +3,7 @@ import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, set
 import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS } from './data.js';
 import { thumb, has } from './assets.js';
 import { view, cam, centerOn, clampCam, drawMinimap, minimapToWorld, toScreen } from './render.js';
-import { setTool, tool, place } from './input.js';
+import { setTool, tool, place, cancelPlan } from './input.js';
 import { sfx, S, setMusic, setSfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +43,7 @@ export function initUI() {
   $('modalX').onclick = () => { if (!modalLocked) closeModal(); };
   $('modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal' && !modalLocked) closeModal(); });
   $('placeOk').onclick = () => { place(); };
-  $('placeCancel').onclick = () => { setTool(null); };
+  $('placeCancel').onclick = () => { if (view.ghost && view.ghost.line) { cancelPlan(); sfx('click'); } else setTool(null); };
   // minimap
   const mini = $('mini');
   const miniGo = (e) => { const r = mini.getBoundingClientRect(); const [x, y] = minimapToWorld(mini, e.clientX - r.left, e.clientY - r.top); centerOn(x, y); clampCam(); };
@@ -61,6 +61,7 @@ export function initUI() {
     else if (r.why) { sfx('deny'); toast(r.why, 'warn', 3); }
     $('confirmPlace').hidden = true; buildCards();
   });
+  on('removedLine', (n) => { if (n) { sfx('smash'); toast(`Knocked down ${n} wall piece${n > 1 ? 's' : ''} (half the cost back).`, 'info', 3); } buildCards(); });
   on('askDemolish', (b) => {
     if (B[b.type].fixed) { toast("You can't knock that down.", 'warn'); return; }
     if (!isDefense(b) && pendingDemo !== b.id) { pendingDemo = b.id; view.selB = b.id; toast(`Tap the ${B[b.type].name} again to knock it down.`, 'warn', 3); return; }
@@ -106,12 +107,15 @@ function refreshTool() {
   buildCards();
   $('demoBtn').classList.toggle('on', tool.kind === 'demolish');
   if (tool.kind !== 'build') $('confirmPlace').hidden = true;
-  if (tool.kind === 'demolish') { toast('Tap a building to knock it down. Tap ⛏ again to stop.', 'info', 3); $('info').hidden = true; }
+  if (tool.kind === 'demolish') { toast('Tap a building to knock it down, or drag along a wall to remove a stretch. Tap ⛏ again to stop.', 'info', 4); $('info').hidden = true; }
   if (!tool.kind) refreshInfo();
 }
 function positionConfirm() {
   const g = view.ghost; const el = $('confirmPlace'); if (!g || el.hidden) return;
-  const d = B[g.type]; const [sx, sy] = toScreen(g.x + d.w / 2, g.y + d.h);
+  const d = B[g.type]; const end = g.line ? g.line[g.line.length - 1] : null;
+  const [sx, sy] = end ? toScreen(end[0] + 0.5, end[1] + 1) : toScreen(g.x + d.w / 2, g.y + d.h);
+  $('placeOk').textContent = g.line ? (g.remove ? `✓ Remove ${g.spent}` : `✓ Build ${g.spent}`) : '✓ Build here';
+  $('placeCancel').title = g.line ? 'Throw away this plan' : 'Stop building';
   el.style.left = Math.max(8, Math.min(cam.vw - 200, sx - 90)) + 'px'; el.style.top = Math.max(90, Math.min(cam.vh - 220, sy + 14)) + 'px';
   el.style.position = 'absolute'; el.style.display = 'flex'; el.style.gap = '6px'; el.style.zIndex = 8;
   $('placeOk').disabled = !g.ok; $('placeOk').title = g.why || '';
@@ -176,7 +180,7 @@ function panel(...kids) {
 function showBuildInfo(id) {
   const d = B[id];
   panel(h('h3', {}, d.name), h('p', {}, d.desc), h('p', {}, h('b', {}, 'Cost: '), costText(d.cost)),
-    h('p', {}, h('i', {}, d.drag ? 'Drag across the map to draw a line of wall.' : (matchMedia('(pointer: coarse)').matches ? 'Tap the map to place it, then tap again (or ✓) to build.' : 'Click the map to build. Esc to stop.'))));
+    h('p', {}, h('i', {}, d.drag ? 'Drag to draw a wall plan. Drag again from its end to add a corner. Then ✓ Build, or ✕ to throw it away.' + (d.wall === 'stone' ? ' Drawing over a palisade upgrades it to stone.' : '') : (matchMedia('(pointer: coarse)').matches ? 'Tap the map to place it, then tap again (or ✓) to build.' : 'Click the map to build. Esc to stop.'))));
   $('info').classList.add('hint'); // build hints never block clicks on the map
 }
 function refreshInfo(soft) {
