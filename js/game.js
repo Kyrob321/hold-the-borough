@@ -1,6 +1,7 @@
 // Hold the Borough: simulation (economy, peasants, troops, Danes, raids).
 import { B, U, RATIONS, TAXES, MONTH_SECS, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
 import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
+import { has as tech, renownMult, greatMult, reignGreed, addLearning, OFFICIALS } from './kingdom.js';
 
 export const G = { ready: false };
 const listeners = {};
@@ -26,7 +27,7 @@ export function newGame(opt) {
     raid: { wave: 0, nextMonth: (opt.month ?? 2) + (opt.firstRaid ?? 4), state: 'calm', greed: 1, plan: null, survived: 0, gelt: 0 },
     sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
     stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
-    lv: {}, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
+    lv: {}, off: {}, offCfg: { keep: 500, army: 20 }, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
   });
   G.center = center;
   const hx = Math.round(center[0] - 2), hy = Math.round(center[1] - 1.5);
@@ -84,7 +85,13 @@ export function costText(cost) { return Object.entries(cost || {}).map(([k, v]) 
 
 // ---------------------------------------------------------------- growth: tool ladders and land claims
 export const lvOf = (id) => (G.lv && G.lv[id]) || 0;
-export const outMult = (type) => { const l = ladderOf(type); return l && l !== 'arms' ? ladderMult(lvOf(l)) : 1; };
+export const outMult = (type) => {
+  const l = ladderOf(type); let k = l && l !== 'arms' ? ladderMult(lvOf(l)) : 1;
+  if (G.mode === 'endless') { k *= renownMult() * greatMult(); if ((type === 'wheatfarm' || type === 'barleyfarm') && tech('fyrd')) k *= 1.5; }
+  return k;
+};
+const kingdomOn = () => G.mode === 'endless'; // the kingdom's techs only apply in endless burhs, not the campaign
+const techOn = (id) => kingdomOn() && tech(id);
 export const armsMult = () => ladderMult(lvOf('arms'), 'arms');
 export function upgradeLadder(id) {
   const lv = lvOf(id), c = ladderCost(id, lv);
@@ -93,6 +100,66 @@ export function upgradeLadder(id) {
   emit('upgraded', id);
   return { ok: true, name: stepName(id, lv + 1) };
 }
+// ---------------------------------------------------------------- officials: they play parts of the game for you
+export function hireOfficial(id) {
+  const o = OFFICIALS.find(x => x.id === id); if (!o || G.off[id]) return { ok: false, why: 'Already hired' };
+  if (!afford(o.cost)) return { ok: false, why: 'You need ' + costText(o.cost) };
+  pay(o.cost); G.off[id] = true; emit('hired', id); return { ok: true, o };
+}
+export function fireOfficial(id) { delete G.off[id]; }
+// put a building on the nearest free spot around the Hall (used by the Hayward)
+export function autoPlace(type) {
+  const hall = G.buildings.find(b => b.type === 'hall'); if (!hall || !afford(B[type].cost)) return false;
+  for (let r = 3; r < 30; r++) for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    const x = hall.x + dx, y = hall.y + dy;
+    // leave a 1-tile lane round each new building so nobody gets boxed in
+    let clear = true; for (let j = -1; j <= B[type].h && clear; j++) for (let i = -1; i <= B[type].w; i++) { const o = bAt(x + i, y + j); if (o && !B[o.type].walk) { clear = false; break; } }
+    if (clear && canPlace(type, x, y).ok) return placeBuilding(type, x, y).ok;
+  }
+  return false;
+}
+function runOfficials() {
+  const off = G.off || {}, cfg = G.offCfg;
+  const peace = G.raid.state !== 'active';
+  if (off.portreeve && G.buildings.some(b => b.type === 'market')) {
+    const pop = peasants().length + troops().length, weapons = ['spears', 'bows', 'swords'];
+    let got = 0; for (const k of Object.keys(MARKET)) { if (off.shirereeve && weapons.includes(k)) continue; // the shire-reeve needs those
+      const keep = k === 'food' ? Math.max(cfg.keep, pop * 8) : cfg.keep; // never sell the town's bread
+      const extra = Math.floor((G.res[k] || 0) - keep); if (extra > 0) { G.res[k] -= extra; got += extra * MARKET[k][1]; } }
+    if (got) { G.res.silver += got; G.offLog = { ...(G.offLog || {}), portreeve: `Sold the surplus for ${fmt(got)} silver.` }; }
+  }
+  if (off.wallward) {
+    let fixed = 0;
+    for (const b of G.buildings) { if (b.dane || B[b.type].fixed || b.hp >= b.maxhp) continue;
+      const need = Math.min(b.maxhp - b.hp, b.maxhp * 0.3), mat = isDefense(b) && B[b.type].wall === 'stone' || b.type === 'stonegate' || b.type === 'stonetower' ? 'stone' : 'wood';
+      const cost = Math.ceil(need / 25); if (G.res[mat] < cost) continue; G.res[mat] -= cost; b.hp += need; if (b.hp > b.maxhp * 0.5) b.fire = 0; fixed++; }
+    if (fixed) G.offLog = { ...(G.offLog || {}), wallward: `Patched up ${fixed} building${fixed > 1 ? 's' : ''}.` };
+  }
+  if (off.hayward) {
+    const pop = peasants().length + troops().length, farms = G.buildings.filter(b => b.type === 'wheatfarm').length;
+    const perFarm = 15 * outMult('wheatfarm');
+    let built = [];
+    if (farms * perFarm < pop + 6 && G.res.food < pop * 6 && autoPlace('wheatfarm')) built.push('a wheat farm');
+    if (housing() - peasants().length < 4 && G.popularity >= 50 && autoPlace('house')) built.push('a house');
+    if (built.length) G.offLog = { ...(G.offLog || {}), hayward: 'Built ' + built.join(' and ') + '.' };
+  }
+  if (off.shirereeve) {
+    let n = 0;
+    while (troops().length < cfg.army && n < 12) {
+      const kind = G.res.swords > 0 && G.res.silver >= 10 ? 'thegn' : G.res.bows > 0 && G.res.silver >= 2 && n % 2 ? 'archer' : G.res.spears > 0 ? 'spearman' : G.res.bows > 0 && G.res.silver >= 2 ? 'archer' : null;
+      if (!kind || !recruit(kind).ok) break; n++;
+    }
+    if (n) G.offLog = { ...(G.offLog || {}), shirereeve: `Called up ${n} soldier${n > 1 ? 's' : ''}.` };
+  }
+  if (off.ealdorman) { // keep folk happy (55–70) while squeezing out as much tax as that allows
+    const p = G.popularity, food = G.res.food, pop = peasants().length;
+    if (p < 55) { if (G.tax > 1) G.tax--; else if (G.ration < 3 && food > pop * 3) G.ration++; }
+    else if (p > 70) { if (G.ration > 2) G.ration--; else if (G.tax < 4) G.tax++; }
+    if (G.ration < 2 && food > pop * 2) G.ration = 2;
+  }
+}
+
 export const inClaim = (x, y) => !G.claim || (x >= G.claim.x0 && x <= G.claim.x1 && y >= G.claim.y0 && y <= G.claim.y1);
 export function canClaim() { const c = G.claim; return !!c && (c.x0 > 0 || c.y0 > 0 || c.x1 < G.W - 1 || c.y1 < G.H - 1); }
 export function claimLand() {
@@ -320,7 +387,7 @@ function raidGap() { return G.raid.wave < 3 ? 4 : G.raid.wave < 8 ? 3 : 2; }
 export function planRaid(wave = G.raid.wave, greed = G.raid.greed) {
   // the richer the burh grows (tool upgrades, land claimed), the hungrier the Danes get (my pick)
   const growth = Object.values(G.lv || {}).reduce((t, v) => t + v, 0) + (G.claim ? G.claim.n * 2 : 0);
-  let P = (3 + 2.3 * Math.pow(wave, 1.15)) * greed * (1 + 0.05 * growth);
+  let P = (3 + 2.3 * Math.pow(wave, 1.15)) * greed * (1 + 0.05 * growth) * (kingdomOn() ? reignGreed() : 1);
   const list = [];
   if (wave > 0 && (wave + 1) % 5 === 0) { list.push('guthrum'); P -= 6; }
   const hasStone = G.buildings.some(b => b.type === 'stonewall' || b.type === 'stonegate' || b.type === 'woodgate');
@@ -342,6 +409,10 @@ function warnRaid() {
 }
 export function launchRaid(plan = G.raid.plan) {
   const r = G.raid; r.state = 'active'; r.startT = G.time;
+  if (plan.src === 'river' && G.map.landing.length && techOn('ships') && !plan.sunk) {
+    plan.sunk = true; const lost = Math.floor(plan.list.length * 0.4); plan.list = plan.list.filter((k, i) => k === 'guthrum' || i >= lost);
+    toast(`Alfred's longships caught them on the river! ${lost} Danes went for an unplanned swim.`, 'good', 6);
+  }
   if (plan.src === 'river' && G.map.landing.length) {
     const land = G.map.landing[(Math.random() * G.map.landing.length) | 0];
     const per = 8; for (let i = 0; i < plan.list.length; i += per) spawnShip(plan.list.slice(i, i + per), land, i / per);
@@ -379,7 +450,7 @@ function monthTick() {
   }
   G.res.food = Math.max(0, G.res.food - pop * RATIONS[rIdx].eat);
   const tx = TAXES[G.tax]; let taxPop = tx.pop;
-  const taxAmt = Math.round(pop * tx.rate * (tx.rate > 0 ? ladderMult(lvOf('homes')) : 1));
+  const taxAmt = Math.round(pop * tx.rate * (tx.rate > 0 ? ladderMult(lvOf('homes')) * (techOn('penny') ? 2 : 1) * (kingdomOn() ? renownMult() : 1) : 1));
   if (taxAmt < 0 && G.res.silver < -taxAmt) { G.tax = 1; taxPop = TAXES[1].pop; toast("Out of silver for gifts! Taxes set to none.", 'warn'); }
   else G.res.silver += taxAmt;
   const ales = G.buildings.filter(b => b.type === 'alehouse').length;
@@ -390,7 +461,17 @@ function monthTick() {
     aleBonus = Math.round(4 * (served / pop) * (needAle ? got / needAle : 0));
   }
   const churches = G.buildings.filter(b => b.type === 'church').length;
-  const churchBonus = pop ? Math.round(3 * Math.min(1, churches * 25 / pop)) : 0;
+  const churchBonus = pop ? Math.round(3 * Math.min(1, churches * (techOn('pastoral') ? 50 : 25) / pop)) : 0;
+  // monks at each Minster Church copy books: silver in, Learning out (for the whole kingdom)
+  G.learnMonth = 0;
+  if (kingdomOn() && churches) {
+    const m = ladderMult(lvOf('learn')) * (techOn('school') ? 2 : 1) * greatMult();
+    const fee = Math.ceil(20 * ladderMult(lvOf('learn'))); G.learnShort = false;
+    for (let i = 0; i < churches; i++) { const pay = Math.min(fee, Math.floor(G.res.silver)); if (pay < fee) G.learnShort = true; if (pay <= 0) break;
+      G.res.silver -= pay; G.learnMonth += m * pay / fee; } // short of silver: the monks copy what you can pay for
+    if (G.learnMonth) { addLearning(G.learnMonth); emit('learned', G.learnMonth); }
+  }
+  const lawBonus = (techOn('domboc') ? 2 : 0) + (techOn('pastoral') ? 1 : 0);
   const crowd = pop > housing() ? -2 : 0;
   let ev = 0; let evText = null;
   if (G.mode !== 'scenario' || G.scen?.events) {
@@ -401,14 +482,15 @@ function monthTick() {
       toast(e.t, 'event', 7);
     }
   }
-  const delta = RATIONS[rIdx].pop + taxPop + aleBonus + churchBonus + crowd + ev;
+  const delta = RATIONS[rIdx].pop + taxPop + aleBonus + churchBonus + crowd + ev + lawBonus;
   G.popLog = [
     ['Bread: ' + RATIONS[rIdx].name, RATIONS[rIdx].pop], ['Tax: ' + tx.name, taxPop], ['Ale', aleBonus], ['Church', churchBonus],
-    ...(crowd ? [['Overcrowded', crowd]] : []), ...(ev ? [['Event', ev]] : []),
+    ...(crowd ? [['Overcrowded', crowd]] : []), ...(ev ? [['Event', ev]] : []), ...(lawBonus ? [['Laws and learning', lawBonus]] : []),
   ];
   G.popDelta = delta;
   G.popularity = Math.max(0, Math.min(100, G.popularity + delta));
   if (rIdx !== G.ration) toast('Not enough bread in the granary! People got ' + RATIONS[rIdx].name.toLowerCase() + '.', 'warn');
+  if (kingdomOn()) runOfficials();
   emit('month');
   // raid director
   if (G.scen?.monthTick) G.scen.monthTick(G);
@@ -502,7 +584,7 @@ function assignJobs() {
 // ---------------------------------------------------------------- movement + combat
 function moveAlong(u, dt) {
   if (!u.path.length) return false;
-  const d = U[u.kind]; let sp = d.speed;
+  const d = U[u.kind]; let sp = d.speed; if (u.role === 'troop' && techOn('horses')) sp *= 1.3;
   const t = G.map.ter[idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0))];
   if (t === T.MARSH) sp *= 0.6; else if (t === T.ROAD) sp *= 1.15;
   const [px, py] = u.path[0]; const dx = px - u.x, dy = py - u.y, dist = Math.hypot(dx, dy);
@@ -528,7 +610,7 @@ function hitUnit(att, tgt, dmg) {
   let k = dmg;
   if (att.side === 0 && alfredNear(att)) k *= 1.25;
   if (att.side === 0 && att.role === 'troop') k *= armsMult(); // Arms and mail ladder
-  if (tgt.side === 0 && tgt.role === 'troop') k /= armsMult();
+  if (tgt.side === 0 && tgt.role === 'troop') { k /= armsMult(); if (techOn('shield')) k *= 0.7; }
   if (tgt.z > 0.5) { const b = bAt(tgt.x | 0, tgt.y | 0); k *= b && B[b.type].tower ? 0.5 : 0.75; }
   tgt.hp -= k; tgt.hitT = 0.15;
   if (att.side === 1 && tgt.side === 0 && tgt.role !== 'troop') raiseAlarm(tgt.x, tgt.y);
@@ -556,6 +638,7 @@ function fightBack(u, att) {
 }
 function raiseAlarm(x, y) { G.alarm = { x, y, t: G.time }; }
 function hitBuilding(att, b, dmg) {
+  if (isDefense(b) && techOn('stone')) dmg *= 0.5;
   b.hp -= dmg; b.hitT = 0.2;
   if (att.side === 1 && !b.dane && !isDefense(b)) raiseAlarm(b.x + b.w / 2, b.y + b.h / 2); // hacking at a wall isn't an alarm: defenders wait behind it
   if (b.hp < b.maxhp * 0.5 && !isDefense(b)) b.fire = 1;
@@ -883,7 +966,7 @@ export function snapshot() {
     v: 1, opt: { ...G.opt, map: undefined, setup: undefined, scen: undefined },
     mode: G.mode, burh: G.burh, time: G.time, month: G.month, monthT: G.monthT, year: G.year,
     alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault,
-    res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId, lv: G.lv, claim: G.claim,
+    res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId, lv: G.lv, claim: G.claim, off: G.off, offCfg: G.offCfg,
     ter: Array.from(m.ter).join(''), tree: Array.from(m.tree).join(''), rock: Array.from(m.rock).join(''),
     buildings: G.buildings.map(b => ({ ...b, worker: null })),
     units: G.units.filter(u => !u.dead && u.side === 0).map(u => ({ id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, role: u.role === 'worker' ? 'idle' : u.role })),
@@ -901,7 +984,7 @@ export function restore(str) {
   if (grow) { for (const b of s.buildings) { b.x += grow; b.y += grow; } for (const u of s.units) { u.x += grow; u.y += grow; } }
   Object.assign(G, { mode: s.mode, burh: s.burh, time: s.time, month: s.month, monthT: s.monthT, year: s.year, res: s.res,
     popularity: s.popularity, ration: s.ration, tax: s.tax, popLog: s.popLog || [], raid: s.raid, stats: s.stats, nextId: s.nextId });
-  G.lv = s.lv || {}; if (s.claim) G.claim = s.claim;
+  G.lv = s.lv || {}; if (s.claim) G.claim = s.claim; G.off = s.off || {}; G.offCfg = s.offCfg || { keep: 500, army: 20 };
   // Danes aren't saved, so a raid in progress comes back as a warning: same raid, next month (no free re-roll)
   if (G.raid.state === 'active') { G.raid.state = 'warned'; G.raid.nextMonth = G.month + 1; }
   if (s.smithDefault) G.smithDefault = s.smithDefault;

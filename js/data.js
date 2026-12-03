@@ -38,7 +38,7 @@ export const B = {
   house:      { name: 'House', w: 2, h: 2, sprite: 'b_house', hp: 200, cost: { wood: 8 }, cat: 'town', house: 8,
                 desc: 'Room for 8 more people.' },
   church:     { name: 'Minster Church', w: 3, h: 2, sprite: 'b_church', hp: 600, cost: { stone: 20, silver: 30 }, cat: 'town',
-                desc: 'Blessings! Each church makes up to 25 people happier every month.' },
+                desc: 'Blessings! Each church makes up to 25 people happier, and its monks copy books: 20 silver a month becomes Learning for the whole kingdom.' },
   market:     { name: 'Market', w: 2, h: 2, sprite: 'b_market', hp: 200, cost: { wood: 20 }, cat: 'town',
                 desc: 'Buy and sell goods for silver.' },
   smithy:     { name: 'Smithy', w: 2, h: 2, sprite: 'b_smithy', hp: 250, cost: { wood: 20, silver: 15 }, cat: 'army', job: 'smith',
@@ -201,6 +201,8 @@ export const LADDERS = {
             steps: ['Anvil', 'Bellows', 'Charcoal forge', 'Water hammer', 'Armoury', "Weland's forge"], base: { wood: 40, stone: 20, silver: 40 } },
   homes:  { name: 'Homes and trade', for: ['house', 'market'], icon: 'b_house', what: 'tax silver per person',
             steps: ['Wattle huts', 'Longhouses', 'Hall-houses', 'Craft workshops', 'Merchant quarter', 'Mint'], base: { wood: 50, stone: 10, silver: 40 } },
+  learn:  { name: 'Scholarship', for: ['church'], icon: 'b_church', what: 'learning per church (uses more silver too)',
+            steps: ['Wax tablets', 'Quill and ink', 'Vellum books', 'A library', 'Court school', 'Winchester scriptorium'], base: { stone: 20, silver: 80 } },
   arms:   { name: 'Arms and mail', for: ['muster'], icon: 'b_muster', what: 'soldier strength', f: 1.25,
             steps: ['Seax and shield', 'Leather caps', 'Iron helmets', 'Mail shirts', 'Long shields', 'Shield wall drill', "King's huscarls"], base: { wood: 40, stone: 20, silver: 60 } },
 };

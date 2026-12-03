@@ -52,6 +52,18 @@ export const PAGES = () => [
     'Careful: the richer your burh grows, the bigger the Danish raids get!',
     'Claim more hides to push your border out. The darker land around your burh is not yours yet; claiming it gives you new woods, stone and room to build.',
     'The market can now sell half of a pile at once, handy once the numbers get big.' ] },
+  { t: 'Officials and the treasury', s: 'b_hall', p: [
+    'In 📈 Improve → 👥 Officials you can hire people to run parts of the burh for you, once a month:',
+    'Port-reeve sells everything over your keep-limit at the market. Wall-ward repairs walls between raids. Hayward builds farms and houses when you need them. Shire-reeve keeps your army at the size you pick. Ealdorman sets bread and taxes for you and doubles this burh\'s tribute.',
+    'Every burh where you have held 5 raids pays tribute to the 👑 kingdom treasury every minute, even while the game is closed (up to 8 hours). Tap "Take it all" in 📈 Improve to bring that silver into the burh you are playing.' ] },
+  { t: 'Learning', s: 'b_church', p: [
+    'Monks at every Minster Church turn 20 silver a month into 📚 Learning. The Scholarship tool ladder makes each church copy more books.',
+    'Spend Learning in 📈 Improve → 📚 Learning on Alfred\'s real reforms: his law code, splitting the fyrd, longships, the Alfred penny, stone burhs, the Anglo-Saxon Chronicle...',
+    'Learning belongs to the whole kingdom: it helps every burh, and you keep it for ever. Great learning at the top never runs out: each level makes everything 50% more.' ] },
+  { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
+    'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
+    'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
+    'But the Danes get greedier with every reign!' ] },
   { t: 'The Danes are coming!', s: 'u_raider_se_idle0', p: [
     'A horn means a raid is coming next month. Danes march along the roads or row longships up the river and jump ashore.',
     "You can pay the Danegeld (silver) to make them go away... but every time you pay, they come back bigger and greedier.",

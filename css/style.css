@@ -203,3 +203,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .ladder .btn small { font-size: 10.5px; font-weight: 600; opacity: .85; }
 @media (max-width: 560px) { .trade { grid-template-columns: auto 1fr auto auto; } .trade > :nth-child(6n+5) { display: none; } }
 @media (max-width: 560px) { .ladder { flex-wrap: wrap; } .lad-txt { flex: 1 1 60%; } .ladder .btn { width: 100%; flex-direction: row; justify-content: center; gap: 8px; } }
+.tabs2 { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.treasury { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 10px; background: rgba(230,190,80,.25); font-size: 13px; }
+.ladder.got { opacity: .7; }
+.opts.small { gap: 4px; margin-top: 4px; align-items: center; } .opts.small .opt { padding: 2px 8px; font-size: 12px; min-height: 26px; }
+.reign { font-weight: 700; }
+.crown { padding: 10px 12px; border: 2px solid var(--gold); border-radius: 12px; background: rgba(240,200,80,.2); margin: 8px 0; }

@@ -1,5 +1,6 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim } from './game.js';
+import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial } from './game.js';
+import { K, save, accrue, tributeRate, takeTreasury, TECHS, OFFICIALS, has as techHas, buyTech, buyGreat, greatCost } from './kingdom.js';
 import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND } from './data.js';
 import { thumb, has } from './assets.js';
 import { view, cam, centerOn, clampCam, drawMinimap, minimapToWorld, toScreen } from './render.js';
@@ -13,7 +14,7 @@ const ICON_FALLBACK = { wood: '🪵', stone: '🪨', food: '🍞', barley: '🌾
 export function resIcon(id, size = 22) { return has('i_' + id) ? thumb('i_' + id, size, 1) : h('span', { style: `font-size:${size * 0.75}px` }, ICON_FALLBACK[id]); }
 
 let curCat = 'industry'; const chips = {};
-export const hooks = { menu: null, help: null }; // set by main.js
+export const hooks = { menu: null, help: null, save: null }; // set by main.js
 
 export function initUI() {
   // panels under the top bar follow its real height (it wraps to more rows on phones)
@@ -294,29 +295,61 @@ export function openMarket() {
 
 // ---------------------------------------------------------------- 📈 Improve: where the surplus goes
 const mx = (v) => v < 100 ? String(Math.round(v * 100) / 100) : fmt(v);
-export function openImprove() {
-  sfx('click');
-  const buy = (fn) => () => { const r = fn(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else { sfx('build'); if (r.name) toast(`New tools: ${r.name}!`, 'good', 3); } openImprove(); };
-  const rows = Object.entries(LADDERS).map(([id, L]) => {
-    const lv = lvOf(id), c = ladderCost(id, lv), has = G.buildings.filter(b => L.for.includes(b.type)).length;
-    return h('div', { class: 'ladder' + (has ? '' : ' none') },
-      thumb(L.icon, 40, 2),
-      h('div', { class: 'lad-txt' }, h('b', {}, L.name), h('small', {}, `Now: ${stepName(id, lv)} · ×${mx(ladderMult(lv, id))} ${L.what}`),
-        h('small', { class: 'next' }, `Next: ${stepName(id, lv + 1)} (×${mx(ladderMult(lv + 1, id))})`)),
-      h('button', { class: 'btn small' + (afford(c) ? ' gold' : ''), disabled: afford(c) ? null : '', onclick: buy(() => upgradeLadder(id)) }, 'Upgrade', h('small', {}, costText(c))));
-  });
-  const cl = G.claim; const land = cl ? (() => {
-    const c = claimCost(cl.n), w = cl.x1 - cl.x0 + 1, hh = cl.y1 - cl.y0 + 1;
-    return h('div', { class: 'ladder' }, h('span', { class: 'big' }, '🗺'),
-      h('div', { class: 'lad-txt' }, h('b', {}, 'Claim more hides'), h('small', {}, `Your land: ${w} × ${hh}. Pushes the border out ${LAND.step} tiles each way: new woods, stone and room to build.`)),
-      canClaim() ? h('button', { class: 'btn small' + (afford(c) ? ' gold' : ''), disabled: afford(c) ? null : '', onclick: buy(claimLand) }, 'Claim', h('small', {}, costText(c)))
-        : h('small', {}, 'All land claimed!'));
-  })() : null;
-  openModal(h('h2', {}, '📈 Improve the burh'),
-    h('p', {}, 'Better tools make every worker of that trade bring back more. Each step doubles the output, and the steps never run out.'),
-    land, h('div', { class: 'ladders' }, ...rows),
+let impTab = 'tools';
+export function openImprove(tab) {
+  if (tab) impTab = tab; else sfx('click');
+  const kn = K.n; accrue(G.burh);
+  const buy = (fn, msg) => () => { const r = fn(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else { sfx('build'); const t = msg && msg(r); if (t) toast(t, 'good', 4); save(); } openImprove(impTab); };
+  const costBtn = (label, cost, ok, onclick) => h('button', { class: 'btn small' + (ok ? ' gold' : ''), disabled: ok ? null : '', onclick }, label, h('small', {}, cost));
+  const tabs = h('div', { class: 'tabs2' }, ...[['tools', '⚒ Tools & land'], ['officials', '👥 Officials'], ['learning', '📚 Learning']].map(([id, l]) =>
+    h('button', { class: 'opt' + (impTab === id ? ' on' : ''), onclick: () => { sfx('click'); openImprove(id); } }, l)));
+  const rate = tributeRate(G.burh);
+  const treasury = h('div', { class: 'treasury' }, h('span', {}, '👑 Kingdom treasury: ', h('b', {}, fmt(kn.treasury)), ` silver (+${fmt(rate)}/min from your other burhs)`),
+    h('button', { class: 'btn small', disabled: kn.treasury >= 1 ? null : '', onclick: () => { const v = takeTreasury(1); G.res.silver += v; hooks.save && hooks.save(); sfx('coins'); toast(`${fmt(v)} silver brought from the treasury.`, 'good', 3); openImprove(impTab); } }, 'Take it all'));
+  let body = [];
+  if (impTab === 'tools') {
+    const rows = Object.entries(LADDERS).map(([id, L]) => {
+      const lv = lvOf(id), c = ladderCost(id, lv), has = G.buildings.filter(b => L.for.includes(b.type)).length;
+      return h('div', { class: 'ladder' + (has ? '' : ' none') }, thumb(L.icon, 40, 2),
+        h('div', { class: 'lad-txt' }, h('b', {}, L.name), h('small', {}, `Now: ${stepName(id, lv)} · ×${mx(ladderMult(lv, id))} ${L.what}`),
+          h('small', { class: 'next' }, `Next: ${stepName(id, lv + 1)} (×${mx(ladderMult(lv + 1, id))})`)),
+        costBtn('Upgrade', costText(c), afford(c), buy(() => upgradeLadder(id), (r) => `New tools: ${r.name}!`)));
+    });
+    const cl = G.claim; const land = cl ? (() => {
+      const c = claimCost(cl.n), w = cl.x1 - cl.x0 + 1, hh = cl.y1 - cl.y0 + 1;
+      return h('div', { class: 'ladder' }, h('span', { class: 'big' }, '🗺'),
+        h('div', { class: 'lad-txt' }, h('b', {}, 'Claim more hides'), h('small', {}, `Your land: ${w} × ${hh}. Pushes the border out ${LAND.step} tiles each way: new woods, stone and room to build.`)),
+        canClaim() ? costBtn('Claim', costText(c), afford(c), buy(claimLand)) : h('small', {}, 'All land claimed!'));
+    })() : null;
+    body = [h('p', {}, 'Better tools make every worker of that trade bring back more. Each step doubles the output, and the steps never run out.'), land, h('div', { class: 'ladders' }, ...rows)];
+  } else if (impTab === 'officials') {
+    const cfg = G.offCfg;
+    const setting = (label, key, vals) => h('div', { class: 'opts small' }, h('small', {}, label), ...vals.map(v => h('button', { class: 'opt' + (cfg[key] === v ? ' on' : ''), onclick: () => { cfg[key] = v; sfx('click'); openImprove(impTab); } }, fmt(v))));
+    body = [h('p', {}, "Officials run parts of this burh for you, once a month. Each one is hired once, for this burh only."),
+      ...OFFICIALS.map(o => h('div', { class: 'ladder' }, h('span', { class: 'big' }, { portreeve: '⚖', wallward: '🧱', hayward: '🌾', shirereeve: '🛡', ealdorman: '👑' }[o.id]),
+        h('div', { class: 'lad-txt' }, h('b', {}, o.name + (G.off[o.id] ? ' ✓' : '')), h('small', {}, o.desc),
+          G.off[o.id] && G.offLog?.[o.id] ? h('small', { class: 'next' }, 'Last month: ' + G.offLog[o.id]) : h('small', { class: 'next' }, '📜 ' + o.fact),
+          G.off[o.id] && o.id === 'portreeve' ? setting('Keep:', 'keep', [100, 500, 2000, 10000, 100000]) : null,
+          G.off[o.id] && o.id === 'shirereeve' ? setting('Army size:', 'army', [10, 20, 40, 80]) : null),
+        G.off[o.id] ? h('button', { class: 'btn small ghost', onclick: () => { if (!confirm(`Dismiss the ${o.name}? You won't get the cost back.`)) return; fireOfficial(o.id); sfx('click'); openImprove(impTab); } }, 'Dismiss')
+          : costBtn('Hire', costText(o.cost), afford(o.cost), buy(() => hireOfficial(o.id), (r) => `${r.o.name} hired!`))))];
+  } else {
+    const churches = G.buildings.filter(b => b.type === 'church').length;
+    const gl = kn.great, gc = greatCost(gl);
+    body = [h('p', {}, h('b', {}, `📚 Learning: ${fmt(kn.learn)}`), ` (this burh: +${fmt(G.learnMonth || 0)} last month from ${churches} church${churches === 1 ? '' : 'es'})`),
+      G.learnShort ? h('p', { class: 'warn' }, '⚠ Not enough silver for the monks last month, so they copied fewer books. Keep more silver, or sell some goods.') : null,
+      h('p', {}, h('small', {}, 'Monks at each Minster Church turn 20 silver a month into Learning. Learning belongs to the whole kingdom: what you learn here helps every burh, and you keep it when the crown passes.')),
+      h('div', { class: 'ladders' }, ...TECHS.map(t => h('div', { class: 'ladder' + (techHas(t.id) ? ' got' : '') }, h('span', { class: 'big' }, techHas(t.id) ? '✅' : '📜'),
+        h('div', { class: 'lad-txt' }, h('b', {}, t.name), h('small', {}, t.desc), h('small', { class: 'next' }, t.fact)),
+        techHas(t.id) ? h('small', {}, 'Known') : costBtn('Learn', `${fmt(t.cost)} learning`, kn.learn >= t.cost, buy(() => buyTech(t.id), (r) => `Learned: ${r.t.name}!`)))),
+        h('div', { class: 'ladder' }, h('span', { class: 'big' }, '🌟'),
+          h('div', { class: 'lad-txt' }, h('b', {}, `Great learning ${gl ? romanN(gl) : ''}`), h('small', {}, `Every trade in every burh makes 50% more, for ever. Now ×${mx(Math.pow(1.5, gl))}.`)),
+          costBtn('Study', `${fmt(gc)} learning`, kn.learn >= gc, buy(buyGreat, () => 'Great learning! Everything grows.'))))];
+  }
+  openModal(h('h2', {}, '📈 Improve the burh'), tabs, treasury, ...body,
     h('p', {}, h('small', {}, 'A hide was the land needed to feed one family. Alfred counted his burhs in hides!')));
 }
+const romanN = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
 
 export function factCard() { return h('div', { class: 'fact' }, '📜 ', FACTS[(Math.random() * FACTS.length) | 0]); }
 export function soundToggles() {
