@@ -7,10 +7,10 @@ import { initRender, render, resize, centerOn, clampCam, cam, view, invalidateTe
 import { initInput, inputTick, setTool } from './input.js';
 import { initUI, updateUI, hooks, h, $, openModal, openModalWith, closeModal, factCard, soundToggles, setSpeed, buildCards } from './ui.js';
 import { unlockAudio, sfx, setMood } from './audio.js';
-import { openHowTo, startGuide, guideTick, stop as stopGuide } from './tutorial.js';
+import { openHowTo, startGuide, guideTick, stop as stopGuide, lessonTick, stopLesson, lessonsMenu } from './tutorial.js';
 import { SCENARIOS } from './scenarios.js';
 
-const VERSION = '2.0.1';
+const VERSION = '2.1';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 
@@ -50,7 +50,7 @@ function loop(now) {
   try {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (G.attract) { cam.x += dt * 8; G.speed = 1; step(dt); }
-  else { inputTick(dt); step(dt); guideTick(); }
+  else { inputTick(dt); step(dt); guideTick(); lessonTick(); }
   render(now / 1000);
   if (!G.attract) updateUI(dt);
   if (!G.attract && G.mode === 'endless' && (trT += dt) > 5) { trT = 0; accrue(G.burh); }
@@ -238,7 +238,7 @@ function wireEvents() {
   on('built', () => {});
   on('modal', () => {});
 }
-function toTitle() { saveGame(); stopGuide(); attract(); showTitle(); $('info').hidden = true; }
+function toTitle() { saveGame(); stopGuide(); stopLesson(); attract(); showTitle(); $('info').hidden = true; }
 
 function openMenu() {
   sfx('click'); const wasPaused = G.paused; setSpeed(0);
@@ -249,6 +249,7 @@ function openMenu() {
       h('button', { class: 'btn gold', onclick: closeModal }, '▶ Resume'),
       h('button', { class: 'btn', onclick: () => { closeModal(); openHowTo(); } }, '❓ How to play'),
       G.mode === 'endless' ? h('button', { class: 'btn', onclick: () => { closeModal(); startGuide(); } }, '📜 Reeve\'s guide') : null,
+      G.mode === 'endless' ? h('button', { class: 'btn', onclick: () => { lessonsMenu(); } }, '📜 Reeve\'s lessons') : null,
       G.mode === 'endless' ? h('button', { class: 'btn', onclick: () => { const ok = saveGame(); closeModal(); toast(ok ? 'Saved!' : "Couldn't save (private browsing or storage full?)", ok ? 'good' : 'warn', 3); } }, '💾 Save') : null,
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); toTitle(); } }, G.mode === 'endless' ? 'Save & quit' : 'Quit to title')),
     h('h3', {}, 'Sound'), soundToggles(), factCard());

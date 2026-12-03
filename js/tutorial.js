@@ -1,5 +1,7 @@
 // How-to-play pages + Reeve Wulfric's step-by-step guide. Update this whenever a feature changes!
-import { G, on, troops } from './game.js';
+import { G, on, troops, afford } from './game.js';
+import { K, reignDone } from './kingdom.js';
+import { GENERAL, lead, nextCost, TOP } from './leaders.js';
 import { thumb } from './assets.js';
 import { h, $, openModal, closeModal } from './ui.js';
 import { sfx } from './audio.js';
@@ -60,6 +62,11 @@ export const PAGES = () => [
     'Monks at every Minster Church turn 20 silver a month into 📚 Learning. The Scholarship tool ladder makes each church copy more books.',
     'Spend Learning in 📈 Improve → 📚 Learning on Alfred\'s real reforms: his law code, splitting the fyrd, longships, the Alfred penny, stone burhs, the Anglo-Saxon Chronicle...',
     'Learning belongs to the whole kingdom: it helps every burh, and you keep it for ever. Great learning at the top never runs out: each level makes everything 50% more.' ] },
+  { t: 'Your War Leader', s: 'u_thegn_se_idle0', p: [
+    'In 📈 Improve → 🛡 Leaders you can hire a War Leader. He starts as a plain Soldier and you promote him rank by rank: Soldier → Shield Leader → Captain → Thegn → Ealdorman → War Leader.',
+    'Each rank adds a new way he commands your army in raids: gathering idle troops in front of the Danes, keeping the army topped up, sending archers onto the walls, pulling the wounded back to heal, and hunting down the last Danes.',
+    'He only commands soldiers you haven\'t given orders to, and sends them back to their posts after the raid. Don\'t want him to? Set "Let him command here" to No.',
+    'At War Leader his skill tree opens: Attack (meet them in the field, fury, plunder, ride them down) or Defence (hold the line, sharp eyes, field healers, iron-bound gates). After that, veteran levels never run out. He serves every burh, and stays when the crown passes.' ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
@@ -143,3 +150,69 @@ export function guideTick() {
   if (step < 10 && G.month < G._guideM + 8 && G.raid.state === 'calm' && G.month >= G.raid.nextMonth - 2) G.raid.nextMonth = G.month + 3; // but not forever
 }
 on('order', () => { if (G) G._ordered = true; });
+
+// ---------------------------------------------------------------- Reeve's lessons: Wulfric pops up when a new feature becomes useful
+// Each lesson runs once (remembered in 'htb-lessons'); "Not now" puts it off for a few minutes. Replay them from the ☰ menu.
+const endless = () => G && G.mode === 'endless';
+const res = (k) => (G.res[k] || 0);
+const modalOpen = () => !$('modal').hidden;
+const impOn = (tab) => modalOpen() && G._impTab === tab && $('modalBody').querySelector('.tabs2');
+export const LESSONS = [
+  { id: 'walls2', name: 'Changing a wall plan', when: () => count('palisade') + count('stonewall') >= 6, steps: [
+    { text: () => `About walls, my lord: after you draw a wall plan you can still change it. ${touch() ? 'Drag' : 'Drag'} again from the <b>end</b> of the plan to add a corner, tap <b>✕</b> to throw it away, or draw <b>Stone Wall</b> over a palisade to upgrade it. ⛏ <b>Remove</b> + drag knocks down a whole stretch.`, next: true },
+    { text: () => 'If <b>✓ Build</b> looks grey, tap it anyway: I\'ll tell you what\'s wrong (not enough stone, trees in the way, land you haven\'t claimed yet...).', next: true, last: true } ] },
+  { id: 'groups', name: 'Army groups', when: () => troops().length >= 6, steps: [
+    { text: () => `Your army is growing! Tap <b>⚔ Troops</b> and use the buttons in the panel (All / Spearmen / Archers / Thegns) to command just one kind. Or ${touch() ? 'double-tap' : 'double-click'} a soldier to pick everyone of his kind.`, hl: ['#troopsBtn'], next: true, last: true } ] },
+  { id: 'improve', name: 'Improving the burh', when: () => endless() && (res('wood') > 300 || res('silver') > 300), steps: [
+    { text: () => 'My lord, the stores are filling up! Spare goods can make the burh grow. Tap <b>📈 Improve</b>.', hl: ['#improveBtn'], done: () => impOn('tools') || impOn('officials') || impOn('learning') },
+    { text: () => '<b>Tools</b>: each upgrade doubles what every worker of that trade brings back, for ever. Try upgrading the axes. <b>Claim more hides</b> pushes your border out for more trees, stone and room.', next: true },
+    { text: () => 'The <b>👑 treasury</b> at the top fills with tribute from the other burhs you hold, even while the game is closed. Tap <b>Take it all</b> to bring it here.', next: true, last: true } ] },
+  { id: 'general', name: 'Hiring a War Leader', when: () => endless() && lead('general').rank === 0 && afford(nextCost(GENERAL)), steps: [
+    { text: () => 'My lord, you could hire a <b>War Leader</b>! He starts as a plain soldier, and every time you promote him he learns a new way to command your army for you. Tap <b>📈 Improve</b>.', hl: ['#improveBtn'], done: () => impOn('tools') || impOn('officials') || impOn('learning') },
+    { text: () => 'Open the <b>🛡 Leaders</b> tab.', hl: ['[data-tab=officials]'], done: () => impOn('officials') },
+    { text: () => 'Tap <b>Hire</b> beside the War Leader.', hl: ['.lead-head .btn.gold'], done: () => lead('general').rank >= 1 },
+    { text: () => 'When the Danes attack, he gathers your idle troops between the Hall and the Danes. The list shows what each promotion adds: at <b>Captain</b> he puts archers on the walls, and at <b>War Leader</b> his skill tree opens. Rather command yourself? Set <b>Let him command here</b> to No.', next: true, last: true } ] },
+  { id: 'promote', name: 'Promoting your War Leader', when: () => endless() && lead('general').rank >= 1 && lead('general').rank < TOP && afford(nextCost(GENERAL)), steps: [
+    { text: () => 'You can afford to <b>promote your War Leader</b>! 📈 Improve → 🛡 Leaders → <b>Promote</b>. Each rank adds a new power and makes every soldier 5% stronger.', hl: ['#improveBtn', '[data-tab=officials]', '.lead-head .btn.gold'], done: () => !afford(nextCost(GENERAL)) || lead('general').rank >= TOP, next: true, last: true } ] },
+  { id: 'tree', name: 'The War Leader\'s skill tree', when: () => endless() && lead('general').rank >= TOP, steps: [
+    { text: () => 'Your man is a true <b>War Leader</b> now, and his <b>skill tree</b> is open (📈 Improve → 🛡 Leaders). <b>Attack</b> meets the Danes head on and plunders them; <b>Defence</b> holds the walls and keeps your men alive. Each veteran level gives another point, and you can rethink for silver.', next: true, last: true } ] },
+  { id: 'officials', name: 'Town officials', when: () => endless() && res('silver') >= 300 && !Object.keys(G.off || {}).length && lead('general').rank >= 1, steps: [
+    { text: () => 'More help for hire, my lord: under 📈 Improve → 🛡 Leaders, <b>town officials</b> run jobs once a month. The <b>Port-reeve</b> sells surplus, the <b>Hayward</b> builds farms and houses, the <b>Wall-ward</b> patches walls, and the <b>Ealdorman</b> sets bread and taxes.', next: true, last: true } ] },
+  { id: 'learning', name: 'Learning', when: () => endless() && (count('church') >= 1 || res('silver') > 3000), steps: [
+    { text: () => 'Monks at a <b>Minster Church</b> (Town tab) turn silver into <b>📚 Learning</b>. Spend it in 📈 Improve → 📚 Learning on Alfred\'s real reforms: his law code, longships, stone burhs... Learning helps every burh, for ever.', next: true, last: true } ] },
+  { id: 'crown', name: 'Passing the crown', when: () => endless() && K.n && reignDone(), steps: [
+    { text: () => 'Every burh in this land is ours! From the burh map (☰ → leave to the map) you can <b>👑 pass the crown</b>: the next king starts in new land with Renown that makes everything bigger, for ever. The Danes get greedier too!', next: true, last: true } ] },
+];
+const seen = () => { try { return JSON.parse(localStorage.getItem('htb-lessons') || '{}'); } catch (e) { return {}; } };
+const markSeen = (id) => { const s = seen(); s[id] = 1; try { localStorage.setItem('htb-lessons', JSON.stringify(s)); } catch (e) {} };
+let lesson = null, lstep = 0, later = {}, lessonCheckT = 0;
+function showLesson() {
+  clearHL(); const s = lesson.steps[lstep]; $('guide').hidden = false; $('guide').classList.add('lesson');
+  $('guideText').innerHTML = s.text(); $('guideNext').hidden = !s.next; $('guideNext').textContent = s.last ? 'Got it' : 'Next';
+  $('guideSkip').textContent = lstep === 0 ? 'Not now' : 'Close';
+  $('guideNext').onclick = () => { sfx('click'); nextLesson(); };
+  $('guideSkip').onclick = () => { sfx('click'); if (lstep === 0) later[lesson.id] = performance.now() + 4 * 60000; else markSeen(lesson.id); endLesson(); };
+}
+function nextLesson() { lstep++; if (lstep >= lesson.steps.length) { markSeen(lesson.id); endLesson(); } else { sfx('coins'); showLesson(); } }
+function endLesson() { lesson = null; clearHL(); $('guide').hidden = true; $('guide').classList.remove('lesson', 'over'); $('guideSkip').textContent = 'Skip guide'; }
+export function startLesson(id) { if (active) stop(true); lesson = LESSONS.find(l => l.id === id); lstep = 0; if (lesson) showLesson(); }
+export function lessonTick() {
+  if (!G || !G.ready || G.attract || active) return;
+  if (lesson) {
+    $('guide').classList.toggle('over', modalOpen());
+    const s = lesson.steps[lstep]; if (s.done && s.done()) { nextLesson(); return; }
+    if (s.hl) for (const sel of s.hl) document.querySelectorAll(sel).forEach(e => e.classList.add('pulse'));
+    return;
+  }
+  if ((lessonCheckT += 1) % 60) return; // about once a second
+  if (G.raid.state === 'active' || modalOpen() || !$('screen').hidden) return;
+  const sn = seen(), now = performance.now();
+  const l = LESSONS.find(x => !sn[x.id] && !(later[x.id] > now) && x.when());
+  if (l) { lesson = l; lstep = 0; sfx('click'); showLesson(); }
+}
+export function stopLesson() { if (lesson) endLesson(); }
+export function lessonsMenu() {
+  const sn = seen();
+  openModal(h('h2', {}, "📜 Reeve's lessons"), h('p', {}, 'Wulfric explains each part of the game when it becomes useful. Tap one to hear it again.'),
+    h('div', { class: 'opts col' }, ...LESSONS.map(l => h('button', { class: 'btn small' + (sn[l.id] ? ' ghost' : ''), onclick: () => { closeModal(); startLesson(l.id); } }, (sn[l.id] ? '✓ ' : '') + l.name))));
+}

@@ -212,3 +212,17 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #placeOk.off { filter: grayscale(.8); opacity: .75; }
 #confirmPlace { flex-wrap: wrap; max-width: 260px; }
 #placeWhy { flex-basis: 100%; background: var(--parch); border: 2px solid var(--ink); border-radius: 8px; padding: 3px 8px; font-size: 13px; line-height: 1.25; color: #7a2a12; }
+/* leaders */
+.leader { border: 2px solid var(--ink); border-radius: 12px; padding: 8px; margin: 8px 0 12px; background: rgba(255,255,255,.25); }
+.leader .opts.small { margin-top: 4px; }
+.ranks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; margin-top: 6px; }
+.rank { border: 1px solid rgba(0,0,0,.25); border-radius: 8px; padding: 5px 7px; display: flex; flex-direction: column; gap: 2px; opacity: .65; }
+.rank.got { opacity: 1; background: rgba(90,140,60,.15); } .rank.next { opacity: 1; border-color: var(--gold, #c9962b); border-width: 2px; }
+.rank small, .node small { font-size: 12px; line-height: 1.25; }
+.tree { margin-top: 8px; } .branches { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.branch { display: flex; flex-direction: column; gap: 5px; } .node { border: 1px solid rgba(0,0,0,.25); border-radius: 8px; padding: 5px 7px; display: flex; flex-direction: column; gap: 3px; }
+.node.got { background: rgba(90,140,60,.18); } .node .btn { align-self: flex-start; }
+h3.sub { margin: 10px 0 2px; font-family: 'Pirata One', serif; font-weight: 400; font-size: 20px; color: var(--wood); }
+@media (max-width: 560px) { .branches { grid-template-columns: 1fr; } }
+#guide.over { z-index: 25; top: auto; bottom: calc(8px + var(--safe-b)); }
+.opts.col { flex-direction: column; align-items: stretch; }

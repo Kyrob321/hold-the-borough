@@ -1,5 +1,6 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial } from './game.js';
+import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader } from './game.js';
+import { GENERAL, lead, rankName, nextCost, points, canLearn, learn as learnSkill, rethinkCost, TOP } from './leaders.js';
 import { K, save, accrue, tributeRate, takeTreasury, TECHS, OFFICIALS, has as techHas, buyTech, buyGreat, greatCost } from './kingdom.js';
 import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND } from './data.js';
 import { thumb, has } from './assets.js';
@@ -305,8 +306,9 @@ export function openImprove(tab) {
   const kn = K.n; accrue(G.burh);
   const buy = (fn, msg) => () => { const r = fn(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else { sfx('build'); const t = msg && msg(r); if (t) toast(t, 'good', 4); save(); } openImprove(impTab); };
   const costBtn = (label, cost, ok, onclick) => h('button', { class: 'btn small' + (ok ? ' gold' : ''), disabled: ok ? null : '', onclick }, label, h('small', {}, cost));
-  const tabs = h('div', { class: 'tabs2' }, ...[['tools', '⚒ Tools & land'], ['officials', '👥 Officials'], ['learning', '📚 Learning']].map(([id, l]) =>
-    h('button', { class: 'opt' + (impTab === id ? ' on' : ''), onclick: () => { sfx('click'); openImprove(id); } }, l)));
+  const tabs = h('div', { class: 'tabs2' }, ...[['tools', '⚒ Tools & land'], ['officials', '🛡 Leaders'], ['learning', '📚 Learning']].map(([id, l]) =>
+    h('button', { class: 'opt' + (impTab === id ? ' on' : ''), 'data-tab': id, onclick: () => { sfx('click'); openImprove(id); } }, l)));
+  G._impTab = impTab; emit('improve', impTab);
   const rate = tributeRate(G.burh);
   const treasury = h('div', { class: 'treasury' }, h('span', {}, '👑 Kingdom treasury: ', h('b', {}, fmt(kn.treasury)), ` silver (+${fmt(rate)}/min from your other burhs)`),
     h('button', { class: 'btn small', disabled: kn.treasury >= 1 ? null : '', onclick: () => { const v = takeTreasury(1); G.res.silver += v; hooks.save && hooks.save(); sfx('coins'); toast(`${fmt(v)} silver brought from the treasury.`, 'good', 3); openImprove(impTab); } }, 'Take it all'));
@@ -329,12 +331,14 @@ export function openImprove(tab) {
   } else if (impTab === 'officials') {
     const cfg = G.offCfg;
     const setting = (label, key, vals) => h('div', { class: 'opts small' }, h('small', {}, label), ...vals.map(v => h('button', { class: 'opt' + (cfg[key] === v ? ' on' : ''), onclick: () => { cfg[key] = v; sfx('click'); openImprove(impTab); } }, fmt(v))));
-    body = [h('p', {}, "Officials run parts of this burh for you, once a month. Each one is hired once, for this burh only."),
+    body = [leaderCard(GENERAL, setting, buy, costBtn),
+      h('h3', { class: 'sub' }, '👥 Town officials'),
+      h('p', {}, "Officials run parts of this burh for you, once a month. Each one is hired once, for this burh only. (Soon they'll serve under new leaders: a Master Builder, a Wall Master and a Steward.)"),
       ...OFFICIALS.map(o => h('div', { class: 'ladder' }, h('span', { class: 'big' }, { portreeve: '⚖', wallward: '🧱', hayward: '🌾', shirereeve: '🛡', ealdorman: '👑' }[o.id]),
         h('div', { class: 'lad-txt' }, h('b', {}, o.name + (G.off[o.id] ? ' ✓' : '')), h('small', {}, o.desc),
           G.off[o.id] && G.offLog?.[o.id] ? h('small', { class: 'next' }, 'Last month: ' + G.offLog[o.id]) : h('small', { class: 'next' }, '📜 ' + o.fact),
           G.off[o.id] && o.id === 'portreeve' ? setting('Keep:', 'keep', [100, 500, 2000, 10000, 100000]) : null,
-          G.off[o.id] && o.id === 'shirereeve' ? setting('Army size:', 'army', [10, 20, 40, 80]) : null),
+          null),
         G.off[o.id] ? h('button', { class: 'btn small ghost', onclick: () => { if (!confirm(`Dismiss the ${o.name}? You won't get the cost back.`)) return; fireOfficial(o.id); sfx('click'); openImprove(impTab); } }, 'Dismiss')
           : costBtn('Hire', costText(o.cost), afford(o.cost), buy(() => hireOfficial(o.id), (r) => `${r.o.name} hired!`))))];
   } else {
@@ -352,6 +356,30 @@ export function openImprove(tab) {
   }
   openModal(h('h2', {}, '📈 Improve the burh'), tabs, treasury, ...body,
     h('p', {}, h('small', {}, 'A hide was the land needed to feed one family. Alfred counted his burhs in hides!')));
+}
+// a leader: his rank ladder (each rank a new power), promote button, then the skill tree at the top rank
+function leaderCard(L, setting, buy, costBtn) {
+  const s = lead(L.id), r = s.rank, c = nextCost(L), top = r >= TOP;
+  const head = h('div', { class: 'ladder lead-head' }, h('span', { class: 'big' }, L.icon),
+    h('div', { class: 'lad-txt' }, h('b', {}, `${L.name}: ${rankName(L, r)}${s.vet ? ' ★' + s.vet : ''}`),
+      h('small', {}, r ? `Serves every burh in the kingdom. His drilling makes soldiers ${Math.round(5 * (r + s.vet))}% stronger.` : L.blurb),
+      r && G.offLog?.general ? h('small', { class: 'next' }, 'Last order: ' + G.offLog.general) : null,
+      r ? h('div', { class: 'opts small' }, h('small', {}, 'Let him command here:'), ...[[true, 'Yes'], [false, 'No']].map(([v, l]) => h('button', { class: 'opt' + ((G.offCfg.gen ?? true) === v ? ' on' : ''), onclick: () => { G.offCfg.gen = v; sfx('click'); openImprove('officials'); } }, l))) : null,
+      r >= 2 ? setting('Army size:', 'army', [10, 20, 40, 80, 160]) : null),
+    costBtn(r ? (top ? 'Veteran ★' + (s.vet + 1) : 'Promote') : 'Hire', costText(c), afford(c), buy(() => promoteLeader(L), (x) => x.s.rank === 1 && !x.s.vet ? `${L.name} hired as a ${x.name}!` : top ? `Veteran ★${x.s.vet}: +1 skill point, soldiers 5% stronger.` : `Promoted to ${x.name}!`)));
+  const ranks = h('div', { class: 'ranks' }, ...L.ranks.map((k, i) => h('div', { class: 'rank' + (i < r ? ' got' : i === r ? ' next' : '') },
+    h('b', {}, `${i < r ? '✅' : i === r ? '⬆' : '🔒'} ${i + 1}. ${k.name}`), h('small', {}, k.power), i === r ? h('small', { class: 'next' }, '📜 ' + k.fact) : null)));
+  let tree = null;
+  if (top) {
+    const pts = points(L);
+    tree = h('div', { class: 'tree' }, h('p', {}, h('b', {}, `Skill tree: ${pts} point${pts === 1 ? '' : 's'} to spend.`), ' Each veteran level gives one more. Pick a side, or save up for both.'),
+      h('div', { class: 'branches' }, ...L.tree.map(br => h('div', { class: 'branch' }, h('b', {}, br.id === 'atk' ? '⚔ ' + br.name : '🛡 ' + br.name), h('small', {}, br.desc),
+        ...br.nodes.map((nd, i) => { const got = s.tree[nd.id], ck = canLearn(L, br.id, i);
+          return h('div', { class: 'node' + (got ? ' got' : '') }, h('b', {}, (got ? '✅ ' : '') + nd.name), h('small', {}, nd.desc),
+            got ? null : h('button', { class: 'btn small' + (ck.ok ? ' gold' : ''), disabled: ck.ok ? null : '', title: ck.why || '', onclick: buy(() => learnSkill(L, br.id, i), () => `Learned: ${nd.name}!`) }, ck.ok ? 'Learn (1 point)' : ck.why)); })))),
+      s.spent ? costBtn('Rethink tactics (all points back)', costText(rethinkCost(L)), afford(rethinkCost(L)), buy(() => rethinkLeader(L), () => 'Points back. Choose again!')) : null);
+  }
+  return h('div', { class: 'leader' }, head, ranks, tree);
 }
 const romanN = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
 

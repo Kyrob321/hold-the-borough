@@ -76,14 +76,12 @@ export const greatCost = (lv) => Math.ceil(800 * Math.pow(2.2, lv));
 
 // ---------------------------------------------------------------- the officials (hired per burh)
 export const OFFICIALS = [
-  { id: 'portreeve', name: 'Port-reeve', cost: { silver: 150 }, desc: 'Every month sells whatever you have over the keep-limit at the market (needs a Market). Never sells the bread your people need, or weapons if you have a Shire-reeve.',
+  { id: 'portreeve', name: 'Port-reeve', cost: { silver: 150 }, desc: 'Every month sells whatever you have over the keep-limit at the market (needs a Market). Never sells the bread your people need, or the weapons your War Leader needs (from Shield Leader up).',
     fact: 'A port-reeve ran a town\'s market and collected the king\'s tolls.' },
   { id: 'wallward', name: 'Wall-ward', cost: { silver: 200, wood: 100 }, desc: 'Patches walls and buildings every month, even in the middle of a raid (costs a little wood and stone).',
     fact: 'Every hide of land owed men to repair the burh walls.' },
   { id: 'hayward', name: 'Hayward', cost: { silver: 250, wood: 150 }, desc: 'Builds wheat farms when bread runs short and houses when the town is full.',
     fact: 'A hayward looked after a village\'s hedges, fields and harvest.' },
-  { id: 'shirereeve', name: 'Shire-reeve', cost: { silver: 400 }, desc: 'Keeps the fyrd topped up to the army size you pick, if there are weapons and idle folk.',
-    fact: 'The shire-reeve ran a shire for the king. That is where the word "sheriff" comes from!' },
   { id: 'ealdorman', name: 'Ealdorman', cost: { silver: 2000, stone: 300 }, desc: 'Sets bread and taxes for you each month, and doubles this burh\'s tribute to the treasury.',
     fact: 'An ealdorman ruled a whole shire for the king. The word became "alderman".' },
 ];
@@ -94,7 +92,7 @@ export const K = { n: null }; // live copy of the saved kingdom ('htb-net')
 export function load() {
   const n = store.get('htb-net', blank());
   n.treasury ??= 0; n.trT ??= Date.now(); n.learn ??= 0; n.tech ??= {}; n.great ??= 0; n.renown ??= 0; n.reign ??= 0; n.tribute ??= {};
-  n.scen ??= {}; n.held ??= {}; n.open ??= [reignInfo(n.reign).burhs[0].id];
+  n.scen ??= {}; n.lead ??= {}; n.held ??= {}; n.open ??= [reignInfo(n.reign).burhs[0].id];
   if (K.n) { for (const k of Object.keys(K.n)) delete K.n[k]; Object.assign(K.n, n); return K.n; } // refresh in place: old references stay live
   K.n = n; return n;
 }

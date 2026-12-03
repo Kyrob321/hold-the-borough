@@ -2,6 +2,7 @@
 import { B, U, RATIONS, TAXES, MONTH_SECS, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
 import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
 import { has as tech, renownMult, greatMult, reignGreed, addLearning, OFFICIALS } from './kingdom.js';
+import { lead, skill as gskill, drill, foldShireReeve, nextCost, promote, rankName, rethinkCost, rethink } from './leaders.js';
 
 export const G = { ready: false };
 const listeners = {};
@@ -92,6 +93,11 @@ export const outMult = (type) => {
 };
 const kingdomOn = () => G.mode === 'endless'; // the kingdom's techs only apply in endless burhs, not the campaign
 const techOn = (id) => kingdomOn() && tech(id);
+// the war general (leaders.js): his rank, skills and whether this burh lets him command
+export const genRank = () => kingdomOn() ? lead('general').rank : 0;
+const genOn = () => genRank() > 0 && (G.offCfg?.gen ?? true);
+const sk = (id) => kingdomOn() && gskill(id);
+const rangeOf = (u) => { const r = U[u.kind].range; return r > 1 && sk('eyes') ? r + 2 : r; };
 export const armsMult = () => ladderMult(lvOf('arms'), 'arms');
 export function upgradeLadder(id) {
   const lv = lvOf(id), c = ladderCost(id, lv);
@@ -107,6 +113,12 @@ export function hireOfficial(id) {
   pay(o.cost); G.off[id] = true; emit('hired', id); return { ok: true, o };
 }
 export function fireOfficial(id) { delete G.off[id]; }
+// leaders (leaders.js): paid for from this burh, they serve the whole kingdom
+export function promoteLeader(L) {
+  const c = nextCost(L); if (!afford(c)) return { ok: false, why: 'You need ' + costText(c) };
+  pay(c); const s = promote(L); emit('promoted', L.id); return { ok: true, s, name: rankName(L, s.rank) };
+}
+export function rethinkLeader(L) { const c = rethinkCost(L); if (!afford(c)) return { ok: false, why: 'You need ' + costText(c) }; pay(c); rethink(L); return { ok: true }; }
 // put a building on the nearest free spot around the Hall (used by the Hayward)
 export function autoPlace(type) {
   const hall = G.buildings.find(b => b.type === 'hall'); if (!hall || !afford(B[type].cost)) return false;
@@ -124,7 +136,7 @@ function runOfficials() {
   const peace = G.raid.state !== 'active';
   if (off.portreeve && G.buildings.some(b => b.type === 'market')) {
     const pop = peasants().length + troops().length, weapons = ['spears', 'bows', 'swords'];
-    let got = 0; for (const k of Object.keys(MARKET)) { if (off.shirereeve && weapons.includes(k)) continue; // the shire-reeve needs those
+    let got = 0; for (const k of Object.keys(MARKET)) { if (genOn() && genRank() >= 2 && weapons.includes(k)) continue; // the general needs those
       const keep = k === 'food' ? Math.max(cfg.keep, pop * 8) : cfg.keep; // never sell the town's bread
       const extra = Math.floor((G.res[k] || 0) - keep); if (extra > 0) { G.res[k] -= extra; got += extra * MARKET[k][1]; } }
     if (got) { G.res.silver += got; G.offLog = { ...(G.offLog || {}), portreeve: `Sold the surplus for ${fmt(got)} silver.` }; }
@@ -144,13 +156,14 @@ function runOfficials() {
     if (housing() - peasants().length < 4 && G.popularity >= 50 && autoPlace('house')) built.push('a house');
     if (built.length) G.offLog = { ...(G.offLog || {}), hayward: 'Built ' + built.join(' and ') + '.' };
   }
-  if (off.shirereeve) {
+  if (off.shirereeve) { delete off.shirereeve; if (foldShireReeve()) toast('Your Shire-reeve is now your War Leader (rank: Shield Leader). Find him in 📈 Improve → Leaders.', 'good', 8); }
+  if (genOn() && genRank() >= 2) {
     let n = 0;
     while (troops().length < cfg.army && n < 12) {
       const kind = G.res.swords > 0 && G.res.silver >= 10 ? 'thegn' : G.res.bows > 0 && G.res.silver >= 2 && n % 2 ? 'archer' : G.res.spears > 0 ? 'spearman' : G.res.bows > 0 && G.res.silver >= 2 ? 'archer' : null;
       if (!kind || !recruit(kind).ok) break; n++;
     }
-    if (n) G.offLog = { ...(G.offLog || {}), shirereeve: `Called up ${n} soldier${n > 1 ? 's' : ''}.` };
+    if (n) G.offLog = { ...(G.offLog || {}), general: `Called up ${n} soldier${n > 1 ? 's' : ''}.` };
   }
   if (off.ealdorman) { // keep folk happy (55–70) while squeezing out as much tax as that allows
     const p = G.popularity, food = G.res.food, pop = peasants().length;
@@ -433,7 +446,7 @@ function spawnShip(cargo, land, k) {
 }
 function endRaid() {
   const r = G.raid; r.state = 'calm'; r.wave++; r.survived++; G.stats.raids++;
-  const loot = 10 + r.wave * 8; G.res.silver += loot;
+  const loot = (10 + r.wave * 8) * (sk('plunder') ? 3 : 1); G.res.silver += loot;
   G.popularity = Math.min(100, G.popularity + 4);
   r.nextMonth = G.month + raidGap();
   toast(`${pick(SILLY.victory)} +${loot} silver of plunder recovered, +4 popularity.`, 'good', 8);
@@ -521,6 +534,7 @@ function sub(dt) {
   if (G.flowDirty) { rebuildFlow(); G.flowDirty = false; }
   population(dt);
   if ((G.scanT -= dt) <= 0) { G.scanT = 1; assignJobs(); }
+  if (kingdomOn()) generalStep(dt);
   for (const u of G.units) unitStep(u, dt);
   for (const s of G.ships) shipStep(s, dt);
   shotsStep(dt);
@@ -531,6 +545,7 @@ function sub(dt) {
   const anyDanes = G.units.some(u => u.side === 1 && !u.dead);
   if (!anyDanes) for (const b of G.buildings) if (b.hp < b.maxhp) { b.hp = Math.min(b.maxhp, b.hp + b.maxhp * 0.02 * dt); if (b.hp > b.maxhp * 0.6) b.fire = 0; }
   if (G.raid.state === 'active' && !anyDanes && !G.ships.some(s => s.cargo.length) && !G.fx.some(f => f.k === 'spawn') && G.time - G.raid.startT > 3) {
+    generalHome();
     if (G.mode === 'endless' || G.scen?.raids) endRaid(); else { G.raid.state = 'calm'; emit('raid', 'won'); }
     for (const s of G.ships) s.state = 'leave';
   }
@@ -584,7 +599,7 @@ function assignJobs() {
 // ---------------------------------------------------------------- movement + combat
 function moveAlong(u, dt) {
   if (!u.path.length) return false;
-  const d = U[u.kind]; let sp = d.speed; if (u.role === 'troop' && techOn('horses')) sp *= 1.3;
+  const d = U[u.kind]; let sp = d.speed; if (u.role === 'troop' && techOn('horses')) sp *= 1.3; if (u.role === 'troop' && sk('ride')) sp *= 1.25;
   const t = G.map.ter[idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0))];
   if (t === T.MARSH) sp *= 0.6; else if (t === T.ROAD) sp *= 1.15;
   const [px, py] = u.path[0]; const dx = px - u.x, dy = py - u.y, dist = Math.hypot(dx, dy);
@@ -609,8 +624,9 @@ function hitUnit(att, tgt, dmg) {
   if (tgt.dead) return;
   let k = dmg;
   if (att.side === 0 && alfredNear(att)) k *= 1.25;
-  if (att.side === 0 && att.role === 'troop') k *= armsMult(); // Arms and mail ladder
-  if (tgt.side === 0 && tgt.role === 'troop') { k /= armsMult(); if (techOn('shield')) k *= 0.7; }
+  if (att.side === 0 && att.role === 'troop') { k *= armsMult() * (kingdomOn() ? drill() : 1); // Arms and mail ladder, the general's drilling
+    if (sk('fury')) k *= 1.25; if (sk('eyes') && U[att.kind].range > 1) k *= 1.3; }
+  if (tgt.side === 0 && tgt.role === 'troop') { k /= armsMult() * (kingdomOn() ? drill() : 1); if (techOn('shield')) k *= 0.7; if (sk('line')) k *= 0.8; }
   if (tgt.z > 0.5) { const b = bAt(tgt.x | 0, tgt.y | 0); k *= b && B[b.type].tower ? 0.5 : 0.75; }
   tgt.hp -= k; tgt.hitT = 0.15;
   if (att.side === 1 && tgt.side === 0 && tgt.role !== 'troop') raiseAlarm(tgt.x, tgt.y);
@@ -621,7 +637,7 @@ function hitUnit(att, tgt, dmg) {
 export function killUnit(u, by) {
   if (u.dead) return; u.dead = true; u.deadT = 0; u.anim = 'die'; u.at = 0; G.sel.delete(u.id);
   if (u.home) { const b = G.bmap.get(u.home); if (b && b.worker === u.id) b.worker = null; }
-  if (u.side === 1) { G.stats.kills++; if (u.kind === 'guthrum') toast('Guthrum has fallen! (He gets better. He always does.)', 'good'); }
+  if (u.side === 1) { G.stats.kills++; if (sk('plunder')) G.res.silver += 5; if (u.kind === 'guthrum') toast('Guthrum has fallen! (He gets better. He always does.)', 'good'); }
   else { G.stats.lost++; if (u.kind === 'alfred') {
     if (G.mode === 'endless') { G.alfredBack = G.time + 60; toast('King Alfred is wounded and carried off for a lie-down. Back in a minute!', 'danger'); }
   } }
@@ -632,13 +648,14 @@ function fightBack(u, att) {
   if (u.state === 'move' && u.ordered) return;
   const cur = u.target && G.umap.get(u.target);
   if (cur && !cur.dead && (u.ordered || D(u, cur) < 2 || D(u, cur) <= D(u, att) + 1)) return; // already hitting someone: finish him first
-  const d = U[u.kind]; if (d.range > 1 && D(u, att) > d.range + (u.z > 0.5 ? 3 : 0)) return;
+  const d = U[u.kind]; if (d.range > 1 && D(u, att) > rangeOf(u) + (u.z > 0.5 ? 3 : 0)) return;
   if (u.z > 0.5 && d.range <= 1 && D(u, att) > 1.7) return; // up on the wall: can't reach archers far below
   u.target = att.id; u.state = 'fight'; u.ordered = false;
 }
 function raiseAlarm(x, y) { G.alarm = { x, y, t: G.time }; }
 function hitBuilding(att, b, dmg) {
   if (isDefense(b) && techOn('stone')) dmg *= 0.5;
+  if (isDefense(b) && sk('iron')) dmg *= 0.5;
   b.hp -= dmg; b.hitT = 0.2;
   if (att.side === 1 && !b.dane && !isDefense(b)) raiseAlarm(b.x + b.w / 2, b.y + b.h / 2); // hacking at a wall isn't an alarm: defenders wait behind it
   if (b.hp < b.maxhp * 0.5 && !isDefense(b)) b.fire = 1;
@@ -688,7 +705,7 @@ function setAnim(u, a) { if (u.anim !== a) { u.anim = a; u.at = 0; } }
 
 function meleeOrShoot(u, tgt, dt) {
   const d = U[u.kind]; const dist = D(u, tgt);
-  const range = d.range > 1 ? d.range + (u.z > 0.5 ? (u.z > 1.8 ? 3 : 2) : 0) : 1.15 + (u.z > 0.5 || tgt.z > 0.5 ? 0.45 : 0);
+  const range = d.range > 1 ? rangeOf(u) + (u.z > 0.5 ? (u.z > 1.8 ? 3 : 2) : 0) : 1.15 + (u.z > 0.5 || tgt.z > 0.5 ? 0.45 : 0);
   face(u, tgt.x - u.x, tgt.y - u.y);
   if (dist <= range) {
     u.path = [];
@@ -704,6 +721,10 @@ function meleeOrShoot(u, tgt, dt) {
 function troopStep(u, dt) {
   const d = U[u.kind];
   u.thinkT -= dt;
+  if (u.healing) { // the general sent him back to the Hall to heal: he doesn't stop to fight
+    if (u.ordered || u.hp >= u.maxhp * 0.85) { u.healing = false; if (!u.ordered) { u.state = 'return'; goTo(u, u.guard[0] | 0, u.guard[1] | 0); } }
+    else { u.target = null; if (u.path.length) { moveAlong(u, dt); separate(u, dt); } else setAnim(u, 'idle'); return; }
+  }
   let tgt = u.target ? G.umap.get(u.target) : null;
   if (tgt && (tgt.dead || tgt.side === u.side || tgt.fleeing)) {
     tgt = null; u.target = null;
@@ -716,7 +737,7 @@ function troopStep(u, dt) {
     u.thinkT = 0.35;
     if (!marching) {
       // look for the nearest Dane (switch to one that's much closer unless you picked the target)
-      const reach = d.range > 1 ? d.range + (onWall ? 3 : 0) : onWall ? 1.7 : 5;
+      const reach = d.range > 1 ? rangeOf(u) + (onWall ? 3 : 0) : onWall ? 1.7 : 5;
       const n = nearestEnemy(u, reach);
       if (n && (!tgt || (!u.ordered && !u.rally && D(u, tgt) > 2 && D(u, n) < D(u, tgt) - 1.5)) && (d.range > 1 || canReach(u, n))) { tgt = n; u.target = n.id; u.state = 'fight'; u.ordered = false; }
       // the alarm: Danes are burning the town or cutting down peasants, so troops rush to help.
@@ -761,6 +782,63 @@ function canReach(u, o) {
   const p = pathFor(u, o.x, o.y); if (!p.length) return false;
   const e = p[p.length - 1];
   return Math.hypot(e[0] - o.x, e[1] - o.y) < 1.7 && p.length <= dist * 1.6 + 3;
+}
+// ---------------------------------------------------------------- the war general (leaders.js): commands the army for you
+// Only touches soldiers you haven't given orders to. Their usual post is remembered and they go back to it after the raid.
+function generalStep(dt) {
+  const r = genRank(); if (!r) return;
+  const L = (G.gen ||= { t: 0, raid: -1, arch: -1, mus: 0 });
+  // healing between fights (Shield Leader and up); faster at the Hall, much faster with Field healers
+  if (r >= 2) {
+    const hall = G.buildings.find(b => b.type === 'hall'); const heal = sk('healers') ? 3 : 1;
+    for (const u of G.units) { if (u.dead || u.side || u.role !== 'troop' || u.hp >= u.maxhp || u.state === 'fight') continue;
+      const nearHall = hall && Math.hypot(u.x - hall.x - hall.w / 2, u.y - hall.y - hall.h / 2) < 4;
+      u.hp = Math.min(u.maxhp, u.hp + u.maxhp * 0.01 * dt * heal * (nearHall ? 4 : 1)); }
+  }
+  if ((L.t -= dt) > 0) return; L.t = 1;
+  if (!(G.offCfg?.gen ?? true)) return;
+  const raid = G.raid, active = raid.state === 'active';
+  const mine = () => G.units.filter(u => !u.dead && u.side === 0 && u.role === 'troop' && !u.ordered && !u.healing && u.kind !== 'alfred');
+  const hall = G.buildings.find(b => b.type === 'hall'); if (!hall) return;
+  const hx = hall.x + hall.w / 2, hy = hall.y + hall.h / 2;
+  const post = (u, x, y) => { if (!u.genHome) u.genHome = [...u.guard]; u.guard = [x + 0.5, y + 0.5]; u.state = 'return'; goTo(u, x, y); };
+  const ds = G.units.filter(o => !o.dead && o.side === 1 && !o.hidden && !o.fleeing);
+  // where the Danes are coming from: the live Danes, else the warned road or river landing
+  let tx = null, ty = null;
+  if (ds.length) { tx = ds.reduce((a, o) => a + o.x, 0) / ds.length; ty = ds.reduce((a, o) => a + o.y, 0) / ds.length; }
+  else if (raid.state === 'warned' && raid.plan) { const e = raid.plan.src === 'river' ? G.map.landing[0] : G.map.entries[raid.plan.entry % Math.max(1, G.map.entries.length)]; if (e) { tx = e[0]; ty = e[1]; } }
+  // Captain: archers climb the wall nearest the threat (once per raid)
+  if (r >= 3 && tx != null && L.arch !== raid.wave) {
+    L.arch = raid.wave;
+    const tiles = []; for (const b of G.buildings) if (isDefense(b) && !b.dane) for (let i = 0; i < B[b.type].w; i++) for (let j = 0; j < B[b.type].h; j++) { const k = idx(b.x + i, b.y + j); if (lvl(k) > 0 && costSaxon(k) !== Infinity) tiles.push([b.x + i, b.y + j]); }
+    // the wall between the Hall and the Danes, nearest the Danes' side
+    tiles.sort((a, b) => (Math.hypot(a[0] - tx, a[1] - ty) + Math.hypot(a[0] - hx, a[1] - hy) * 0.5) - (Math.hypot(b[0] - tx, b[1] - ty) + Math.hypot(b[0] - hx, b[1] - hy) * 0.5));
+    let ti = 0; let n = 0;
+    for (const u of mine()) { if (U[u.kind].range <= 1 || u.z > 0.5 || u.target) continue;
+      while (ti < tiles.length && ti < 60) { const [x, y] = tiles[ti++]; post(u, x, y); if (!u.blocked) { n++; break; } }
+    }
+    if (n) G.offLog = { ...(G.offLog || {}), general: `Sent ${n} archer${n > 1 ? 's' : ''} up onto the walls.` };
+  }
+  if (!active || !ds.length) return;
+  // Muster: idle melee troops gather between the Hall and the Danes (further out with "Meet them in the field")
+  if (G.time > L.mus) {
+    L.mus = G.time + 8;
+    const f = sk('field') ? 0.65 : 0.35; const mx = Math.round(hx + (tx - hx) * f), my = Math.round(hy + (ty - hy) * f);
+    const group = mine().filter(u => U[u.kind].range <= 1 && u.z < 0.5 && !u.target && (u.state === 'idle' || u.state === 'return'));
+    if (group.length) { const spots = formationSpots(Math.max(0, Math.min(G.W - 1, mx)), Math.max(0, Math.min(G.H - 1, my)), group.length);
+      group.forEach((u, i) => { const [x, y] = spots[i]; if (Math.hypot(u.guard[0] - x - 0.5, u.guard[1] - y - 0.5) > 2) post(u, x, y); }); }
+  }
+  // Thegn: badly wounded men fall back to the Hall
+  if (r >= 4) { const cut = sk('healers') ? 0.5 : 0.3;
+    for (const u of mine()) if (u.hp < u.maxhp * cut && u.z < 0.5) { u.healing = true; u.target = null; u.state = 'move'; const [ax, ay] = approach(hall, u); goTo(u, ax, ay); } }
+  // Ealdorman: hunt down the last Danes anywhere in the burh
+  if (r >= 5) for (const u of mine()) { if (u.target || (u.z > 0.5 && U[u.kind].range > 1)) continue;
+    let best = null, bd = Infinity; for (const o of ds) { const d = D(u, o); if (d < bd) { bd = d; best = o; } }
+    if (best && bd > 5) { u.target = best.id; u.state = 'fight'; u.rally = true; } }
+}
+// after a raid the general sends everyone he moved back to their usual post
+function generalHome() {
+  for (const u of G.units) if (!u.dead && u.side === 0 && u.genHome) { if (!u.ordered) { u.guard = u.genHome; u.state = 'return'; u.rally = false; goTo(u, u.guard[0] | 0, u.guard[1] | 0); } delete u.genHome; }
 }
 function separate(u, dt) {
   for (const o of G.units) {
