@@ -145,10 +145,13 @@ function setPlan(line, remove) {
   }
   const d = B[tool.type]; let budget = Infinity;
   for (const [k, v] of Object.entries(d.cost)) budget = Math.min(budget, Math.floor(G.res[k] / v));
-  let spent = 0;
-  const ok = line.map(([xx, yy]) => { const o = canPlace(tool.type, xx, yy).ok && spent < budget; if (o) spent++; return o; });
+  let spent = 0, why = '', short = false;
+  const ok = line.map(([xx, yy]) => { const c = canPlace(tool.type, xx, yy); if (!c.ok && !why) why = c.why; if (c.ok && spent >= budget) short = true;
+    const o = c.ok && spent < budget; if (o) spent++; return o; });
+  const costTxt = Object.entries(d.cost).map(([k, v]) => `${v} ${k}`).join(' + ');
+  if (short) why = `Not enough materials for the rest (each piece costs ${costTxt})`;
   view.ghost = { type: tool.type, line, okAt: (xx, yy) => ok[line.findIndex(([a, b]) => a === xx && b === yy)], spent, ok: spent > 0,
-    why: spent ? '' : budget < 1 ? 'Not enough materials' : "Can't build there" };
+    blocked: line.length - spent, why: spent ? why : budget < 1 ? `Not enough materials (each piece costs ${costTxt})` : why || "Can't build there" };
 }
 function planReady() { const g = view.ghost; if (!g || !g.line) return; setPlan(g.line, g.remove); emit('ghost', view.ghost); }
 export function cancelPlan() { view.ghost = null; emit('ghost', null); }

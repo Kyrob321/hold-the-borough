@@ -10,7 +10,7 @@ import { unlockAudio, sfx, setMood } from './audio.js';
 import { openHowTo, startGuide, guideTick, stop as stopGuide } from './tutorial.js';
 import { SCENARIOS } from './scenarios.js';
 
-const VERSION = '2.0';
+const VERSION = '2.0.1';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 

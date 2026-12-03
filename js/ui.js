@@ -44,7 +44,7 @@ export function initUI() {
   $('geltBtn').onclick = () => { const r = payDanegeld(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); };
   $('modalX').onclick = () => { if (!modalLocked) closeModal(); };
   $('modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal' && !modalLocked) closeModal(); });
-  $('placeOk').onclick = () => { place(); };
+  $('placeOk').onclick = () => { const g = view.ghost; if (g && !g.ok) { sfx('deny'); toast(g.why || "Can't build there", 'warn', 4); return; } place(); };
   $('placeCancel').onclick = () => { if (view.ghost && view.ghost.line) { cancelPlan(); sfx('click'); } else setTool(null); };
   // minimap
   const mini = $('mini');
@@ -118,9 +118,13 @@ function positionConfirm() {
   const [sx, sy] = end ? toScreen(end[0] + 0.5, end[1] + 1) : toScreen(g.x + d.w / 2, g.y + d.h);
   $('placeOk').textContent = g.line ? (g.remove ? `✓ Remove ${g.spent}` : `✓ Build ${g.spent}`) : '✓ Build here';
   $('placeCancel').title = g.line ? 'Throw away this plan' : 'Stop building';
-  el.style.left = Math.max(8, Math.min(cam.vw - 200, sx - 90)) + 'px'; el.style.top = Math.max(90, Math.min(cam.vh - 220, sy + 14)) + 'px';
+  el.style.left = Math.max(8, Math.min(cam.vw - 200, sx - 90)) + 'px'; const rb = $('raidBanner'), minTop = rb.hidden ? 90 : rb.getBoundingClientRect().bottom - $('app').getBoundingClientRect().top + 6; // stay clear of the raid banner
+  el.style.top = Math.max(minTop, Math.min(cam.vh - 220, sy + 14)) + 'px';
   el.style.position = 'absolute'; el.style.display = 'flex'; el.style.gap = '6px'; el.style.zIndex = 8;
-  $('placeOk').disabled = !g.ok; $('placeOk').title = g.why || '';
+  $('placeOk').classList.toggle('off', !g.ok); $('placeOk').title = g.why || ''; // never truly disabled: a tap explains why
+  const note = g.line && !g.remove && g.blocked ? (g.ok ? `${g.blocked} piece${g.blocked > 1 ? 's' : ''} can't go there: ${g.why}` : g.why) : (!g.ok ? g.why : '');
+  $('placeWhy').hidden = !note; $('placeWhy').textContent = note || '';
+  if ($('info').classList.contains('hint')) $('info').hidden = true; // keep the plan in view on small screens
 }
 
 // ---------------------------------------------------------------- toasts

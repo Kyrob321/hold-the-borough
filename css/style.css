@@ -209,3 +209,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .opts.small { gap: 4px; margin-top: 4px; align-items: center; } .opts.small .opt { padding: 2px 8px; font-size: 12px; min-height: 26px; }
 .reign { font-weight: 700; }
 .crown { padding: 10px 12px; border: 2px solid var(--gold); border-radius: 12px; background: rgba(240,200,80,.2); margin: 8px 0; }
+#placeOk.off { filter: grayscale(.8); opacity: .75; }
+#confirmPlace { flex-wrap: wrap; max-width: 260px; }
+#placeWhy { flex-basis: 100%; background: var(--parch); border: 2px solid var(--ink); border-radius: 8px; padding: 3px 8px; font-size: 13px; line-height: 1.25; color: #7a2a12; }
