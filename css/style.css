@@ -227,3 +227,16 @@ h3.sub { margin: 10px 0 2px; font-family: 'Pirata One', serif; font-weight: 400;
 #guide.over { z-index: 25; top: auto; bottom: calc(8px + var(--safe-b)); }
 .opts.col { flex-direction: column; align-items: stretch; }
 .leader .more { margin-top: 6px; }
+/* conquest: Danish camps on the region map, and the muster screen */
+.burh.camp .dot { background: #b8392b; color: #fff; border-color: #4a1510; }
+.burh.camp span { background: rgba(80,20,15,.85); color: #ffe3c8; }
+.campinfo { background: rgba(120,40,25,.08); border-left: 4px solid #b8392b; padding: 4px 10px; border-radius: 6px; margin: 8px 0; }
+.campinfo p { margin: 4px 0; }
+.picks { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.pick { display: flex; align-items: center; gap: 8px; }
+.pick > span { min-width: 90px; font-weight: 700; }
+.pick > b { min-width: 60px; text-align: center; }
+.pick > .btn.step { min-width: 44px; min-height: 44px; padding: 4px 8px; font-size: 16px; }
+@media (max-width: 480px) { .pick { gap: 4px; flex-wrap: wrap; } .pick > span { min-width: 100%; } .pick > .btn.step { flex: 1; } }
+label.pick { font-size: 14px; margin: 6px 0; } label.pick.off { opacity: .55; }
+.odds.good { color: #3c7a24; } .odds.warn { color: #a8701a; } .odds.bad { color: #b8392b; }

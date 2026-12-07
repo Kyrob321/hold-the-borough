@@ -188,7 +188,7 @@ function drawBuilding(c, b, t) {
   draw(c, name, sx + shake, sy, z, false, b.dane ? 1 : 1);
   if (sel) c.restore();
   if (b.fire) drawFire(c, b, t);
-  if ((b.hp < b.maxhp && b.hp < b.maxhp * 0.999) && (b.hitT || sel || G.units.some(u => u.side === 1 && !u.dead && u.tb === b.id))) {
+  if ((b.hp < b.maxhp && b.hp < b.maxhp * 0.999) && (b.hitT || sel || G.units.some(u => !u.dead && u.tb === b.id && (u.side === 1) !== !!b.dane))) {
     const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, (d.elev || 1.6) + 0.4);
     bar(c, hx, hy, 34 * z, b.hp / b.maxhp, b.dane ? '#d24a3a' : '#e8c34a');
   }

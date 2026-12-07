@@ -59,6 +59,7 @@ export const B = {
                 desc: 'A big tower. Troops on it shoot further and take less damage.' },
   // scenario-only
   danetent:   { name: 'Danish Tent', w: 1, h: 1, sprite: 'b_danetent', hp: 150, fixed: true, dane: true, desc: 'Part of the Danish siege camp.' },
+  jarlhall:   { name: "Jarl's Longhouse", w: 4, h: 3, sprite: 'b_hall', hp: 900, fixed: true, dane: true, desc: 'The Danish jarl\'s hall in the middle of his camp. Burn it and the camp is broken.' },
   hearth:     { name: "The Swineherd's Hearth", w: 1, h: 1, sprite: 'b_hearth', hp: 99999, fixed: true, walk: true,
                 desc: "Where the swineherd's wife bakes her cakes. Don't let them burn!" },
 };
@@ -87,6 +88,9 @@ export const U = {
   danearcher:{ name: 'Shieldmaiden Archer', side: 1, hp: 34, dmg: 5, cd: 1.5, range: 5, speed: 1.5, sprite: 'danearcher', power: 1.2 },
   berserker: { name: 'Berserker', side: 1, hp: 100, dmg: 14, cd: 0.8, range: 1, speed: 1.9, sprite: 'berserker', power: 2.2 },
   guthrum:   { name: 'Guthrum the Dane', side: 1, hp: 520, dmg: 22, cd: 1.0, range: 1, speed: 1.3, sprite: 'guthrum', power: 8, hero: true },
+  jarl:      { name: 'Danish Jarl', side: 1, hp: 380, dmg: 18, cd: 1.0, range: 1, speed: 1.3, sprite: 'guthrum', power: 6, hero: true },
+  sram:      { name: 'Saxon Ram', plural: 'Rams', side: 0, hp: 300, dmg: 60, cd: 2.0, range: 1, speed: 0.75, sprite: 'ram', ram: true,
+               desc: 'Smashes Danish gates and walls fast, but it cannot fight. Keep your men around it!' },
   ram:       { name: 'Battering Ram', side: 1, hp: 320, dmg: 60, cd: 2.0, range: 1, speed: 0.7, sprite: 'ram', power: 3, ram: true },
 };
 

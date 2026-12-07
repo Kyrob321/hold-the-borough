@@ -11,6 +11,30 @@ export const store = {
 
 // ---------------------------------------------------------------- reigns and regions
 const R = (id, name, x, y, seed, river, forest, stone, fact) => ({ id, name, x, y, seed, river, forest, stone, fact });
+// Danish camps you can attack (Phase G). Beat one and it becomes a burh site of your own. str 1..3 = how big the camp is.
+const C = (id, name, x, y, seed, str, year, fact) => ({ id, name, x, y, seed, str, year, fact, river: 0.3, forest: 0.45, stone: 0.45, camp: true });
+const CAMPS = {
+  wessex: [
+    C('reading', 'Reading', 0.84, 0.40, 871, 1, 871, 'In 871 the Danish Great Army dug in at Reading between two rivers. Alfred and his brother Æthelred fought them there.'),
+    C('chippenham', 'Chippenham', 0.36, 0.36, 8780, 2, 878, 'After Alfred won at Edington in 878, he besieged Guthrum in his camp at Chippenham for two weeks until the Danes gave up.'),
+    C('appledore', 'Appledore', 0.87, 0.64, 892, 3, 892, 'In 892 a huge Danish army sailed up the River Lympne and built a fort at Appledore in Kent.'),
+  ],
+  east: [
+    C('benfleet', 'Benfleet', 0.70, 0.90, 893, 1, 893, 'In 893 the English stormed the Danish fort at Benfleet while its leader Hæsten was away, taking the women, children and ships.'),
+    C('tempsford', 'Tempsford', 0.68, 0.47, 917, 2, 917, 'In 917 the Danes built a fort at Tempsford. Edward\'s army stormed it and killed the last Danish king of East Anglia.'),
+    C('huntingdon', 'Huntingdon', 0.66, 0.18, 9170, 3, 917, 'The Danes left Huntingdon for Tempsford in 917, and Edward rebuilt the fort for himself.'),
+  ],
+  mercia: [
+    C('tettenhall', 'Tettenhall', 0.42, 0.47, 910, 1, 910, 'In 910 a Danish army raiding Mercia camped near Tettenhall on its way home. The English caught it there and beat it so badly the Danes never raided Mercia again.'),
+    C('quatford', 'Quatford', 0.16, 0.76, 895, 2, 895, 'In 895 a Danish army spent the winter at Quatford on the Severn.'),
+    C('repton', 'Repton', 0.84, 0.18, 873, 3, 873, 'The Great Army wintered at Repton in 873 and drove out the King of Mercia. Its ditch and bank have been dug up by archaeologists.'),
+  ],
+  danelaw: [
+    C('torksey', 'Torksey', 0.58, 0.36, 872, 1, 872, 'The Great Army wintered at Torksey on the Trent in 872. Archaeologists have found thousands of their coins and gaming pieces there.'),
+    C('cambridge', 'Cambridge', 0.84, 0.92, 875, 2, 875, 'Guthrum and two other kings spent a year at Cambridge in 875 before attacking Wessex.'),
+    C('brunanburh', 'Brunanburh', 0.18, 0.28, 937, 3, 937, 'In 937 the kings of Dublin, Scotland and Strathclyde brought their armies into England. Æthelstan beat them in battle at Brunanburh, "the greatest slaughter" the Chronicle had ever seen. Nobody is sure where it was.'),
+  ],
+};
 const REGIONS = [
   { id: 'wessex', title: 'The Burhs of Wessex', land: 'WESSEX', burhs: BURHS,
     blurb: "Alfred ordered a ring of burhs so that nobody in Wessex lived more than a day's walk from safety." },
@@ -53,9 +77,12 @@ const KINGS = [
 export function reignInfo(i) {
   const k = KINGS[i] || [`Heir of the House of Wessex (${i - KINGS.length + 1})`, 'after 1066'];
   const reg = REGIONS[i % REGIONS.length];
-  return { i, king: k[0], years: k[1], region: reg, burhs: reg.burhs, round: Math.floor(i / REGIONS.length) };
+  return { i, king: k[0], years: k[1], region: reg, burhs: reg.burhs, camps: CAMPS[reg.id] || [], round: Math.floor(i / REGIONS.length) };
 }
-export const burhById = (id) => { for (const r of REGIONS) { const b = r.burhs.find(x => x.id === id); if (b) return b; } return null; };
+export const burhById = (id) => { for (const r of REGIONS) { const b = r.burhs.find(x => x.id === id) || (CAMPS[r.id] || []).find(x => x.id === id); if (b) return b; } return null; };
+// how many Danes a camp holds: grows with its size and with each new reign
+export const campPower = (c) => (8 + 7 * c.str) * (1 + 0.25 * (K.n ? K.n.reign : 0)); // 15 / 22 / 29 Danes in the first reign (my pick)
+export const campLoot = (c) => Math.round(250 * c.str * (1 + 0.5 * (K.n ? K.n.reign : 0)) * renownMult());
 
 // ---------------------------------------------------------------- the tech tree (kingdom-wide, kept when the crown passes)
 export const TECHS = [
@@ -92,7 +119,7 @@ export const K = { n: null }; // live copy of the saved kingdom ('htb-net')
 export function load() {
   const n = store.get('htb-net', blank());
   n.treasury ??= 0; n.trT ??= Date.now(); n.learn ??= 0; n.tech ??= {}; n.great ??= 0; n.renown ??= 0; n.reign ??= 0; n.tribute ??= {};
-  n.scen ??= {}; n.lead ??= {}; n.held ??= {}; n.open ??= [reignInfo(n.reign).burhs[0].id];
+  n.scen ??= {}; n.lead ??= {}; n.won ??= {}; n.held ??= {}; n.open ??= [reignInfo(n.reign).burhs[0].id];
   if (K.n) { for (const k of Object.keys(K.n)) delete K.n[k]; Object.assign(K.n, n); return K.n; } // refresh in place: old references stay live
   K.n = n; return n;
 }
@@ -136,12 +163,12 @@ export function buyGreat() {
 export const reignDone = () => reign().burhs.every(b => K.n.held[b.id]?.done);
 export function renownGain() {
   const r = reign(); let g = 0;
-  for (const b of r.burhs) { const h = K.n.held[b.id]; if (h) g += (h.done ? 5 : 0) + (h.raids || 0); }
+  for (const b of [...r.burhs, ...r.camps]) { const h = K.n.held[b.id]; if (h) g += (h.done ? 5 : 0) + (h.raids || 0); }
   return Math.round(g * (has('chronicle') ? 1.5 : 1));
 }
 export function passCrown() {
-  const n = fresh(); const gain = renownGain(); syncTribute(); const old = reign().burhs;
-  n.renown += gain; n.reign++; n.held = {}; const nr = reign(); n.open = [nr.burhs[0].id]; n.last = null;
+  const n = fresh(); const gain = renownGain(); syncTribute(); const old = [...reign().burhs, ...reign().camps];
+  n.renown += gain; n.reign++; n.held = {}; n.won = {}; n.march = null; const nr = reign(); n.open = [nr.burhs[0].id]; n.last = null;
   if (save() === false) { fresh(); return { failed: true }; } // couldn't save: put everything back as it was // only clear the old towns once the new reign is safely saved
   for (const b of old) store.del('htb-save-' + b.id);
   return { gain, next: nr };

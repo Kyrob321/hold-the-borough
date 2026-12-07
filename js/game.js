@@ -30,7 +30,7 @@ export function newGame(opt) {
     sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
     ruins: [], ring: null, ringOld: null, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false,
     stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
-    lv: {}, off: {}, offCfg: { keep: 500, army: 20 }, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
+    lv: { ...(opt.lv || {}) }, off: {}, offCfg: { keep: 500, army: 20 }, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
   });
   G.center = center;
   const hx = Math.round(center[0] - 2), hy = Math.round(center[1] - 1.5);
@@ -94,7 +94,7 @@ export const outMult = (type) => {
   if (G.mode === 'endless') { k *= renownMult() * greatMult(); if ((type === 'wheatfarm' || type === 'barleyfarm') && tech('fyrd')) k *= 1.5; if ((type === 'quarry' || type === 'woodcutter') && sk('goodstone')) k *= 1.5; }
   return k;
 };
-const kingdomOn = () => G.mode === 'endless'; // the kingdom's techs only apply in endless burhs, not the campaign
+const kingdomOn = () => G.mode === 'endless' || G.mode === 'conquest'; // the kingdom's techs and leaders apply in endless burhs and your attacks, not the campaign
 const techOn = (id) => kingdomOn() && tech(id);
 // the war general (leaders.js): his rank, skills and whether this burh lets him command
 export const genRank = () => kingdomOn() ? lead('general').rank : 0;
@@ -202,13 +202,13 @@ export function demolish(b) {
   removeBuilding(b, false); return true;
 }
 
-function wallFamily(b) { return b && isDefense(b) && !b.dane; }
+function wallFamily(b, of) { return b && isDefense(b) && !!b.dane === !!of.dane; } // Danish camp walls join each other, not yours
 export function recomputeWalls(x0 = 0, y0 = 0, x1 = G.W - 1, y1 = G.H - 1) {
   for (const b of G.buildings) {
     if (!isDefense(b)) continue;
     if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1) continue;
-    const n = wallFamily(bAt(b.x, b.y - 1)) && bAt(b.x, b.y - 1) !== b, e = wallFamily(bAt(b.x + 1, b.y)) && bAt(b.x + 1, b.y) !== b,
-      s = wallFamily(bAt(b.x, b.y + 1)) && bAt(b.x, b.y + 1) !== b, w = wallFamily(bAt(b.x - 1, b.y)) && bAt(b.x - 1, b.y) !== b;
+    const n = wallFamily(bAt(b.x, b.y - 1), b) && bAt(b.x, b.y - 1) !== b, e = wallFamily(bAt(b.x + 1, b.y), b) && bAt(b.x + 1, b.y) !== b,
+      s = wallFamily(bAt(b.x, b.y + 1), b) && bAt(b.x, b.y + 1) !== b, w = wallFamily(bAt(b.x - 1, b.y), b) && bAt(b.x - 1, b.y) !== b;
     b.mask = (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0);
     b.axis = (e || w) && !(n || s) ? 'x' : (n || s) && !(e || w) ? 'y' : (e || w) ? 'x' : 'y';
   }
@@ -263,7 +263,7 @@ function edgeTroop(a, b, first) {
 }
 function costDane(i) {
   const m = G.map, t = m.ter[i]; if (t === T.WATER || m.rock[i]) return Infinity;
-  const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); if (b.dane) return 1.2; const d = B[b.type];
+  const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return (d.wall || d.tower) ? Infinity : 1.2; // their own camp wall: out through the gate
     if (d.walk && !d.wall) return 1.3; return 1 + b.hp / 22; }
   return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1;
 }
@@ -300,6 +300,7 @@ function nearestB(u, pred) {
 // ---------------------------------------------------------------- orders (player)
 export function orderMove(ids, tx, ty) {
   const us = [...ids].map(i => G.umap.get(i)).filter(u => u && !u.dead && u.role === 'troop');
+  for (const u of us) u.tb = null;
   const n = us.length; if (!n) return 0;
   const spots = formationSpots(Math.max(0, Math.min(G.W - 1, tx | 0)), Math.max(0, Math.min(G.H - 1, ty | 0)), n);
   // nearest soldier takes the nearest free spot
@@ -309,7 +310,7 @@ export function orderMove(ids, tx, ty) {
     let bi = 0; for (let k = 1; k < left.length; k++) if (Math.hypot(left[k].x - gx, left[k].y - gy) < Math.hypot(left[bi].x - gx, left[bi].y - gy)) bi = k;
     const u = left.splice(bi, 1)[0];
     goTo(u, gx, gy); if (u.blocked) stuck++;
-    u.guard = [gx + 0.5, gy + 0.5]; u.target = null; u.rally = false; u.state = 'move'; u.ordered = true;
+    u.guard = [gx + 0.5, gy + 0.5]; u.target = null; u.rally = false; u.state = 'move'; u.ordered = true; u.genSent = false;
   }
   if (stuck && lvl(idx(tx | 0, ty | 0))) toast("Troops can't get up there: walls are climbed from a gate or tower joined to them.", 'warn', 6);
   else if (stuck) toast("Some troops can't find a way there.", 'warn', 4);
@@ -331,11 +332,18 @@ function formationSpots(x, y, n) {
   return out;
 }
 export function orderAttack(ids, enemy) {
+  for (const i of ids) { const u = G.umap.get(i); if (!u || u.dead || u.role !== 'troop' || U[u.kind].ram) continue;
+    u.target = enemy.id; u.state = 'fight'; u.ordered = true; u.genSent = false; u.rally = false; u.path = []; }
+}
+// attack a Danish wall, gate, tent or longhouse (conquest)
+export function orderAttackB(ids, b) {
+  let n = 0;
   for (const i of ids) { const u = G.umap.get(i); if (!u || u.dead || u.role !== 'troop') continue;
-    u.target = enemy.id; u.state = 'fight'; u.ordered = true; u.rally = false; u.path = []; }
+    u.tb = b.id; u.target = null; u.state = 'fight'; u.ordered = true; u.genSent = false; u.rally = false; u.path = []; u.guard = [b.x + b.w / 2, b.y + b.h / 2]; n++; }
+  return n;
 }
 export function orderStop(ids) {
-  for (const i of ids) { const u = G.umap.get(i); if (!u) continue; u.path = []; u.target = null; u.state = 'idle'; u.ordered = false; u.rally = false; u.guard = [u.x, u.y]; }
+  for (const i of ids) { const u = G.umap.get(i); if (!u) continue; u.path = []; u.target = null; u.tb = null; u.state = 'idle'; u.ordered = false; u.rally = false; u.guard = [u.x, u.y]; }
 }
 
 export function recruit(kind) {
@@ -465,7 +473,7 @@ function monthTick() {
   const lawBonus = (techOn('domboc') ? 2 : 0) + (techOn('pastoral') ? 1 : 0);
   const crowd = pop > housing() ? -2 : 0; const feast = sk('feast') ? 5 : 0;
   let ev = 0; let evText = null;
-  if (G.mode !== 'scenario' || G.scen?.events) {
+  if (G.mode === 'endless' || G.scen?.events) {
     if (Math.random() < 0.22) {
       const e = pick(SILLY.events); evText = e.t;
       if (e.pop) ev = e.pop; if (e.silver) G.res.silver += e.silver;
@@ -481,7 +489,7 @@ function monthTick() {
   G.popDelta = delta;
   G.popularity = Math.max(0, Math.min(100, G.popularity + delta));
   if (rIdx !== G.ration) toast('Not enough bread in the granary! People got ' + RATIONS[rIdx].name.toLowerCase() + '.', 'warn');
-  if (kingdomOn()) runOfficials();
+  if (G.mode === 'endless') runOfficials();
   emit('month');
   // raid director
   if (G.scen?.monthTick) G.scen.monthTick(G);
@@ -512,7 +520,8 @@ function sub(dt) {
   if (G.flowDirty) { rebuildFlow(); G.flowDirty = false; }
   population(dt);
   if ((G.scanT -= dt) <= 0) { G.scanT = 1; assignJobs(); }
-  if (kingdomOn()) { generalStep(dt); leadersTick(dt); spiesTick(dt); }
+  if (kingdomOn()) generalStep(dt);
+  if (G.mode === 'endless') { leadersTick(dt); spiesTick(dt); }
   for (const u of G.units) unitStep(u, dt);
   for (const s of G.ships) shipStep(s, dt);
   shotsStep(dt);
@@ -521,7 +530,7 @@ function sub(dt) {
   for (let i = G.units.length - 1; i >= 0; i--) { const u = G.units[i]; if (u.dead && (u.deadT += dt) > 8) { G.units.splice(i, 1); G.umap.delete(u.id); } }
   // heal buildings when no Danes are about
   const anyDanes = G.units.some(u => u.side === 1 && !u.dead);
-  if (!anyDanes) for (const b of G.buildings) if (b.hp < b.maxhp) { b.hp = Math.min(b.maxhp, b.hp + b.maxhp * 0.02 * dt); if (b.hp > b.maxhp * 0.6) b.fire = 0; }
+  if (!anyDanes) for (const b of G.buildings) if (b.hp < b.maxhp && !b.dane) { b.hp = Math.min(b.maxhp, b.hp + b.maxhp * 0.02 * dt); if (b.hp > b.maxhp * 0.6) b.fire = 0; }
   if (G.raid.state === 'active' && !anyDanes && !G.ships.some(s => s.cargo.length) && !G.fx.some(f => f.k === 'spawn') && G.time - G.raid.startT > 3) {
     generalHome();
     if (G.mode === 'endless' || G.scen?.raids) endRaid(); else { G.raid.state = 'calm'; emit('raid', 'won'); }
@@ -625,6 +634,8 @@ export function killUnit(u, by) {
 // a soldier who gets hit turns on whoever hit him (unless you've told him to march somewhere)
 function fightBack(u, att) {
   if (u.state === 'move' && u.ordered) return;
+  if (U[u.kind].ram) return; // a ram can't fight
+  if (u.tb && U[u.kind].range <= 1 && D(u, att) > 1.7) return; // busy hacking at a Danish wall: only turn on someone right beside him
   const cur = u.target && G.umap.get(u.target);
   if (cur && !cur.dead && (u.ordered || D(u, cur) < 2 || D(u, cur) <= D(u, att) + 1)) return; // already hitting someone: finish him first
   const d = U[u.kind]; if (d.range > 1 && D(u, att) > rangeOf(u) + (u.z > 0.5 ? 3 : 0)) return;
@@ -633,11 +644,13 @@ function fightBack(u, att) {
 }
 function raiseAlarm(x, y) { G.alarm = { x, y, t: G.time }; }
 function hitBuilding(att, b, dmg) {
-  if (isDefense(b) && techOn('stone')) dmg *= 0.5;
-  if (isDefense(b) && sk('iron')) dmg *= 0.5;
-  if (isDefense(b) && sk('thick')) dmg /= 1.5;
-  if ((B[b.type].gate || B[b.type].tower) && sk('timbertower')) dmg *= 0.5;
-  if (!isDefense(b) && sk('sturdy')) dmg /= 1.5;
+  if (!b.dane) { // your own walls and buildings (not a Danish camp you are attacking)
+    if (isDefense(b) && techOn('stone')) dmg *= 0.5;
+    if (isDefense(b) && sk('iron')) dmg *= 0.5;
+    if (isDefense(b) && sk('thick')) dmg /= 1.5;
+    if ((B[b.type].gate || B[b.type].tower) && sk('timbertower')) dmg *= 0.5;
+    if (!isDefense(b) && sk('sturdy')) dmg /= 1.5;
+  }
   if (att.side === 1 && sk('stakes') && TIMBER_DEF.includes(b.type) && !att.dead) hitUnit({ side: 0, x: b.x, y: b.y }, att, 1.5); // sharpened stakes
   b.hp -= dmg; b.hitT = 0.2;
   if (att.side === 1 && !b.dane && !isDefense(b)) raiseAlarm(b.x + b.w / 2, b.y + b.h / 2); // hacking at a wall isn't an alarm: defenders wait behind it
@@ -708,6 +721,7 @@ function troopStep(u, dt) {
     if (u.ordered || u.hp >= u.maxhp * 0.85) { u.healing = false; if (!u.ordered) { u.state = 'return'; goTo(u, u.guard[0] | 0, u.guard[1] | 0); } }
     else { u.target = null; if (u.path.length) { moveAlong(u, dt); separate(u, dt); } else setAnim(u, 'idle'); return; }
   }
+  if (d.ram) u.target = null; // the ram only smashes buildings
   let tgt = u.target ? G.umap.get(u.target) : null;
   if (tgt && (tgt.dead || tgt.side === u.side || tgt.fleeing)) {
     tgt = null; u.target = null;
@@ -718,7 +732,7 @@ function troopStep(u, dt) {
   const onWall = u.z > 0.5;
   if (u.thinkT <= 0) {
     u.thinkT = 0.35;
-    if (!marching) {
+    if (!marching && !d.ram) {
       // look for the nearest Dane (switch to one that's much closer unless you picked the target)
       const reach = d.range > 1 ? rangeOf(u) + (onWall ? 3 : 0) : onWall ? 1.7 : 5;
       const n = nearestEnemy(u, reach);
@@ -734,7 +748,7 @@ function troopStep(u, dt) {
       // don't chase one Dane miles from your post (a closer one gets picked up above instead)
       if (tgt && !u.ordered && !u.rally && Math.hypot(tgt.x - u.guard[0], tgt.y - u.guard[1]) > 14) { tgt = null; u.target = null; u.state = 'idle'; }
       // nothing left nearby: walk back to the post
-      if (!tgt && !u.path.length && (u.state === 'idle' || u.state === 'return') && Math.hypot(u.x - u.guard[0], u.y - u.guard[1]) > 1.5 && G.time > (u.retT || 0)) {
+      if (!tgt && !u.tb && !u.path.length && (u.state === 'idle' || u.state === 'return') && Math.hypot(u.x - u.guard[0], u.y - u.guard[1]) > 1.5 && G.time > (u.retT || 0)) {
         u.retT = G.time + 3; u.state = 'return'; goTo(u, u.guard[0] | 0, u.guard[1] | 0);
       }
     }
@@ -748,16 +762,43 @@ function troopStep(u, dt) {
       const dist = D(u, tgt), nx = u.x + (tgt.x - u.x) / dist * 0.5, ny = u.y + (tgt.y - u.y) / dist * 0.5;
       const a = idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0)), b = idx(Math.max(0, Math.min(G.W - 1, nx | 0)), Math.max(0, Math.min(G.H - 1, ny | 0)));
       if (dist < 3 && (a === b || lvlOk(lvl(a), lvl(b)))) u.path = [[tgt.x, tgt.y]];
+      else if (u.tb) { u.target = null; if (!smashStep(u, dt)) setAnim(u, 'idle'); return; } // can't reach him: back to the wall he was breaking
       else { setAnim(u, 'idle'); return; } // a wall in the way: wait for them here
     }
     moveAlong(u, dt); separate(u, dt); return;
   }
+  if (u.tb && !marching && smashStep(u, dt)) return;
   if (u.path.length) { moveAlong(u, dt); separate(u, dt); return; }
   if (u.state === 'move' || u.state === 'return') { u.state = 'idle'; u.ordered = false; }
   if (u.anim !== 'attack' || u.at > 0.5) setAnim(u, 'idle');
   separate(u, dt);
 }
 
+// Your soldiers attacking a Danish building: walk up and hack at it (archers shoot fire arrows from range, the ram smashes)
+function smashStep(u, dt) {
+  const d = U[u.kind]; const b = G.bmap.get(u.tb);
+  if (!b) { u.tb = null; if (u.state === 'fight') { u.state = 'idle'; u.ordered = false; u.guard = [u.x, u.y]; } return false; }
+  const cx = Math.max(b.x, Math.min(b.x + b.w, u.x)), cy = Math.max(b.y, Math.min(b.y + b.h, u.y));
+  const dist = Math.hypot(cx - u.x, cy - u.y), reach = d.range > 1 ? rangeOf(u) - 0.5 : 0.8;
+  if (dist < reach) {
+    face(u, cx - u.x, cy - u.y); u.path = [];
+    if (u.cd <= 0) { u.cd = d.cd; setAnim(u, 'attack');
+      if (d.range > 1) { G.shots.push({ x: u.x, y: u.y, z: u.z + 0.55, tx: cx, ty: cy, tz: 0.8, t: 0, dur: 0.25 + dist * 0.09, target: null, att: u.id, dmg: 0, side: 0, miss: true, fire: true }); hitBuilding(u, b, d.dmg * 0.6); }
+      else { hitBuilding(u, b, d.ram ? d.dmg : d.dmg * (armsMult() * (kingdomOn() ? drill() : 1) * (sk('fury') ? 1.25 : 1))); emit('smash', u, b); } }
+    else if (u.anim === 'attack' && u.at > 0.5) setAnim(u, 'idle');
+    return true;
+  }
+  if (!u.path.length || (u.repathB = (u.repathB || 0) - dt) <= 0) {
+    u.repathB = 2;
+    const [ax, ay] = d.range > 1 ? [cx, cy] : approach(b, u); goTo(u, ax | 0, ay | 0);
+    if (u.blocked && d.range <= 1) { // walled off from it (a tent inside the camp): give up and say why
+      if (u.genSent) { b.noReach = G.time; u.genSent = false; } // the War Leader sent him: he'll pick a wall or gate instead, no need to nag
+      else if (G.time - (G._smashWarn || -99) > 6) { G._smashWarn = G.time; toast('They can\'t reach that: break through the wall or the gate first.', 'warn', 5); }
+      u.tb = null; u.state = 'idle'; u.ordered = false; u.path = []; return false; }
+  }
+  if (u.path.length) { moveAlong(u, dt); separate(u, dt); return true; }
+  return false;
+}
 // On their own, soldiers don't march out of the gate and all the way round a wall to reach a Dane on the far side.
 // They wait for him behind the wall (you can still order them out).
 function canReach(u, o) {
@@ -988,6 +1029,7 @@ function spiesMonth() {
 // Only touches soldiers you haven't given orders to. Their usual post is remembered and they go back to it after the raid.
 function generalStep(dt) {
   const r = genRank(); if (!r) return;
+  if (G.mode === 'conquest') return generalAttack(dt, r);
   const L = (G.gen ||= { t: 0, raid: -1, arch: -1, mus: 0 });
   // healing between fights (Shield Leader and up); faster at the Hall, much faster with Field healers
   if (r >= 2) {
@@ -1036,6 +1078,47 @@ function generalStep(dt) {
   if (r >= 5) for (const u of mine()) { if (u.target || (u.z > 0.5 && U[u.kind].range > 1)) continue;
     let best = null, bd = Infinity; for (const o of ds) { const d = D(u, o); if (d < bd) { bd = d; best = o; } }
     if (best && bd > 5) { u.target = best.id; u.state = 'fight'; u.rally = true; } }
+}
+// Your War Leader on the attack (conquest). The player gives the orders; he helps:
+// Soldier: men standing idle join the attack on whatever the army is breaking. Shield Leader: wounded men heal when not fighting.
+// Captain: stragglers rejoin the army. Thegn: badly wounded men fall back to the camp to heal. Ealdorman: hunt down the last Danes.
+function generalAttack(dt, r) {
+  const L = (G.gen ||= { t: 0 }); const home = G.war?.home;
+  if (r >= 2) { const heal = sk('healers') ? 3 : 1;
+    for (const u of G.units) { if (u.dead || u.side || u.role !== 'troop' || u.hp >= u.maxhp || u.state === 'fight' || U[u.kind].ram) continue;
+      const atHome = home && Math.hypot(u.x - home[0], u.y - home[1]) < 4;
+      u.hp = Math.min(u.maxhp, u.hp + u.maxhp * 0.01 * dt * heal * (atHome ? 4 : 1)); }
+  }
+  if ((L.t -= dt) > 0) return; L.t = 1;
+  if (!(G.offCfg?.gen ?? true)) return;
+  const army = G.units.filter(u => !u.dead && u.side === 0 && u.role === 'troop');
+  const free = army.filter(u => !u.ordered && !u.healing && !u.target && !u.tb && !U[u.kind].ram && !u.path.length);
+  const say = (t) => { G.offLog = { ...(G.offLog || {}), general: t }; };
+  const ds = G.units.filter(o => !o.dead && o.side === 1 && !o.fleeing);
+  // Soldier: join in. Whatever building most of the army is breaking, idle men go and help (melee only; archers keep shooting Danes).
+  const busy = {}; for (const u of army) if (u.tb) busy[u.tb] = (busy[u.tb] || 0) + 1;
+  let main = Object.keys(busy).sort((a, b) => busy[b] - busy[a])[0];
+  if (!main && !ds.length) { // Danes all gone: finish the camp. The longhouse if they can get to it, else the nearest Danish gate or wall
+    const lh = G.buildings.find(b => b.dane && b.type === 'jarlhall');
+    if (lh && !(G.time - (lh.noReach ?? -99) < 20)) main = lh.id;
+    else if (army.length) { const ax = army.reduce((a, u) => a + u.x, 0) / army.length, ay = army.reduce((a, u) => a + u.y, 0) / army.length;
+      let best = null, bd = Infinity; for (const b of G.buildings) if (b.dane && b.type !== 'jarlhall' && b.type !== 'danetent') { const d = Math.hypot(b.x + 0.5 - ax, b.y + 0.5 - ay) - (b.type === 'woodgate' ? 3 : 0); if (d < bd) { bd = d; best = b; } }
+      if (best) main = best.id; else if (lh) main = lh.id; } }
+  const mb = main && G.bmap.get(+main);
+  if (mb) { let n = 0; for (const u of free) if (U[u.kind].range <= 1 || !ds.length) { if (Math.hypot(u.x - mb.x, u.y - mb.y) < (ds.length ? 12 : 99)) { u.tb = mb.id; u.state = 'fight'; u.guard = [mb.x + 0.5, mb.y + 0.5]; u.genSent = true; n++; } }
+    if (n) say(`Sent ${n} idle m${n > 1 ? 'en' : 'an'} to help break the ${B[mb.type].name.toLowerCase()}.`); }
+  // Captain: stragglers rejoin the army
+  if (r >= 3 && army.length > 2) {
+    const cx = army.reduce((a, u) => a + u.x, 0) / army.length, cy = army.reduce((a, u) => a + u.y, 0) / army.length;
+    for (const u of free) if (!u.tb && Math.hypot(u.x - cx, u.y - cy) > 8) { goTo(u, cx | 0, cy | 0); u.guard = [cx, cy]; u.state = 'return'; }
+  }
+  // Thegn: badly wounded men fall back to the camp
+  if (r >= 4 && home) { const cut = sk('healers') ? 0.5 : 0.3;
+    for (const u of army) if (!u.healing && !U[u.kind].ram && u.hp < u.maxhp * cut && Math.hypot(u.x - home[0], u.y - home[1]) > 4) { u.healing = true; u.target = null; u.tb = null; u.state = 'move'; u.guard = [...home]; goTo(u, home[0] | 0, home[1] | 0); say('Sent a wounded man back to camp to heal.'); } }
+  // Ealdorman: once the camp is nearly beaten, hunt down the last Danes
+  if (r >= 5 && ds.length && ds.length <= Math.max(3, (G.war?.start || 0) * 0.25)) for (const u of free) {
+    let best = null, bd = Infinity; for (const o of ds) { const d = D(u, o); if (d < bd) { bd = d; best = o; } }
+    if (best) { u.target = best.id; u.state = 'fight'; u.rally = true; } }
 }
 // after a raid the general sends everyone he moved back to their usual post
 function generalHome() {
@@ -1155,6 +1238,7 @@ function daneStep(u, dt) {
     if (!moveAlong(u, dt * 1.3) || Math.hypot(u.x - u.fleeTo[0] - 0.5, u.y - u.fleeTo[1] - 0.5) < 1) { killQuiet(u); G.fx.push({ k: 'poof', x: u.x, y: u.y, t: 0, ttl: 1 }); }
     return;
   }
+  if (u.post) return campDaneStep(u, dt);
   u.thinkT -= dt;
   let tgt = u.target ? G.umap.get(u.target) : null;
   if (tgt && tgt.dead) { tgt = null; u.target = null; }
@@ -1210,6 +1294,27 @@ function daneStep(u, dt) {
   moveAlong(u, dt); separate(u, dt);
 }
 
+// Danes defending their own camp (conquest): archers hold their spot and shoot over the wall; the rest wait at their post,
+// then rush out of the gate at anyone who comes close (further once the camp is roused), and go back when it's clear.
+function campDaneStep(u, dt) {
+  const d = U[u.kind]; u.thinkT -= dt;
+  let tgt = u.target ? G.umap.get(u.target) : null;
+  if (tgt && (tgt.dead || tgt.side === 1)) { tgt = null; u.target = null; }
+  const ranged = d.range > 1, roused = G.war && G.war.alert;
+  if (u.thinkT <= 0) {
+    u.thinkT = 0.5;
+    const n = nearestEnemy(u, ranged ? d.range + 0.5 : roused ? 13 : 4.5); // once the horns blow, the whole garrison charges out together
+    if (n && (!tgt || D(u, n) < D(u, tgt) - 1)) { tgt = n; u.target = n.id; }
+    // don't chase too far from the camp
+    if (tgt && Math.hypot(tgt.x - u.post[0], tgt.y - u.post[1]) > (ranged ? d.range + 2 : roused ? 17 : 7)) { tgt = null; u.target = null; }
+    if (tgt && !ranged && D(u, tgt) > 1.2) u.path = pathFor(u, tgt.x, tgt.y);
+    else if (!tgt && Math.hypot(u.x - u.post[0], u.y - u.post[1]) > 1.2 && !u.path.length) u.path = pathFor(u, u.post[0] | 0, u.post[1] | 0);
+  }
+  if (tgt && meleeOrShoot(u, tgt, dt)) return;
+  if (tgt && ranged) { setAnim(u, 'idle'); return; }
+  if (u.path.length) { moveAlong(u, dt); separate(u, dt); return; }
+  if (u.anim !== 'attack' || u.at > 0.5) setAnim(u, 'idle');
+}
 function shipStep(s, dt) {
   s.t += dt;
   if (s.state === 'row') {

@@ -1,5 +1,5 @@
 // Mouse, keyboard and touch input.
-import { G, emit, bAt, orderMove, orderAttack, placeBuilding, canPlace, demolish, afford, isDefense, toast, bCost } from './game.js';
+import { G, emit, bAt, orderMove, orderAttack, orderAttackB, placeBuilding, canPlace, demolish, afford, isDefense, toast, bCost } from './game.js';
 import { B, U } from './data.js';
 import { cam, view, toWorld, toScreen, clampCam, iso } from './render.js';
 
@@ -200,6 +200,8 @@ function command(px, py) {
   if (!G.sel.size) return;
   const u = unitAt(px, py);
   if (u && u.side === 1) { orderAttack(G.sel, u); view.flash.push({ x: u.x, y: u.y, t: 0 }); emit('order', 'attack'); return; }
+  const db = buildingAt(px, py); // a Danish camp building: break it
+  if (db && db.dane && G.mode === 'conquest') { if (orderAttackB(G.sel, db)) { view.flash.push({ x: db.x + db.w / 2, y: db.y + db.h / 2, t: 0 }); emit('order', 'attackB'); } return; }
   const [wx, wy] = toWorld(px, py);
   const n = orderMove(G.sel, wx, wy); if (n) { view.flash.push({ x: wx, y: wy, t: 0 }); emit('order', 'move'); }
 }
@@ -235,7 +237,7 @@ function tap(px, py, type) {
   if (G.sel.size) {
     if (u && u.side === 1) { command(px, py); return; }
     const b = buildingAt(px, py);
-    if (b && isDefense(b)) { command(px, py); return; }
+    if (b && (isDefense(b) || b.dane)) { command(px, py); return; }
     if (b && !b.dane && !B[b.type].walk) { G.sel.clear(); view.selB = b.id; emit('select'); return; }
     command(px, py); return;
   }

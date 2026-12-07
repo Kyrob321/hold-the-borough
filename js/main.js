@@ -10,8 +10,11 @@ import { initUI, updateUI, hooks, h, $, openModal, openModalWith, closeModal, fa
 import { unlockAudio, sfx, setMood } from './audio.js';
 import { openHowTo, startGuide, guideTick, stop as stopGuide, lessonTick, stopLesson, lessonsMenu } from './tutorial.js';
 import { SCENARIOS } from './scenarios.js';
+import { armySources, takeArmy, finishConquest, returnLostMarch, noteAlive, conquestGame, RAM_COST } from './conquest.js';
+import { U } from './data.js';
+import { campPower, campLoot } from './kingdom.js';
 
-const VERSION = '2.2';
+const VERSION = '2.3';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 
@@ -27,6 +30,8 @@ async function boot() {
   wireEvents();
   load(); syncTribute(); // burhs held before the treasury existed start paying
   const away = accrue(null); save();
+  const back = returnLostMarch(); // the game was closed mid-battle: the army came home
+  if (back && back.from) setTimeout(() => toast(`Your army came back to ${back.from.name} from ${back.camp?.name || 'the Danish camp'} (${back.home} men). The camp is still Danish.`, 'event', 8), 1600);
   if (away >= 1) setTimeout(() => toast(`While you were away, your burhs sent ${fmt(away)} silver to the kingdom treasury.`, 'gold', 8), 1200);
   document.addEventListener('pointerdown', unlockAudio, { once: false });
   setTimeout(() => { $('loading').hidden = true; }, 200);
@@ -55,6 +60,7 @@ function loop(now) {
   render(now / 1000);
   if (!G.attract) updateUI(dt);
   if (!G.attract && G.mode === 'endless' && (trT += dt) > 5) { trT = 0; accrue(G.burh); }
+  if (!G.attract && G.mode === 'conquest' && (trT += dt) > 4) { trT = 0; noteAlive(); }
   if (!G.attract && G.mode === 'endless' && !G.over && (saveT += dt) > 20) { saveT = 0; if (!saveGame() && !saveWarned) { saveWarned = true; toast("Couldn't save your burh (private browsing or storage full?). Progress may be lost.", 'warn', 8); } }
   } catch (err) { console.error(err); }
 }
@@ -80,10 +86,11 @@ function showTitle() {
 }
 
 function showNetwork() {
-  const n = net(); const rg = reign(); const BURHS = rg.burhs;
+  const n = net(); const rg = reign(); const BURHS = [...rg.burhs, ...rg.camps.filter(c => n.won[c.id])]; const CAMPS = rg.camps;
   let selId = BURHS.some(b => b.id === n.last) ? n.last : BURHS[0].id;
   const draw = () => {
     accrue(null); save();
+    const camp = CAMPS.find(c => c.id === selId && !n.won[c.id]); if (camp) return drawCamp(camp);
     const b = BURHS.find(x => x.id === selId); const held = n.held[selId]; const open = n.open.includes(selId);
     const hasSave = !!store.get('htb-save-' + selId, null);
     screen(h('div', { class: 'panel' },
@@ -95,8 +102,9 @@ function showNetwork() {
         h('button', { class: 'btn gold', onclick: () => crownScreen() }, '👑 Pass the crown')) : null,
       h('div', { class: 'wessex' }, regionSvg(rg),
         ...BURHS.map(x => h('button', { class: 'burh ' + (n.held[x.id]?.done ? 'held' : n.open.includes(x.id) ? 'open' : 'locked') + (x.id === selId ? ' sel' : ''), style: `left:${x.x * 100}%;top:${x.y * 100}%`,
-          onclick: () => { selId = x.id; sfx('click'); draw(); } }, h('div', { class: 'dot' }, n.held[x.id]?.done ? '✓' : n.open.includes(x.id) ? '★' : '🔒'), h('span', {}, x.name)))),
-      h('h3', {}, b.name + (held ? ` (raids held: ${held.raids || 0})` : '')),
+          onclick: () => { selId = x.id; sfx('click'); draw(); } }, h('div', { class: 'dot' }, n.held[x.id]?.done ? '✓' : n.open.includes(x.id) ? '★' : '🔒'), h('span', {}, x.name))),
+        ...campDots()),
+      h('h3', {}, b.name + (b.camp ? ' (won from the Danes)' : '') + (held ? ` (raids held: ${held.raids || 0})` : '')),
       h('p', {}, b.fact),
       h('div', { class: 'opts' },
         open && hasSave ? h('button', { class: 'btn gold', onclick: () => { sfx('click'); startEndless(selId, false); } }, 'Continue') : null,
@@ -104,7 +112,68 @@ function showNetwork() {
           h('span', {}, `🔒 Hold ${RAIDS_TO_UNLOCK} raids at an open burh to unlock the next one.`),
         h('button', { class: 'btn ghost', onclick: () => { sfx('click'); showTitle(); } }, '◀ Back'))));
   };
+  const campDots = () => CAMPS.filter(c => !n.won[c.id]).map(c => h('button', { class: 'burh camp' + (c.id === selId ? ' sel' : ''), style: `left:${c.x * 100}%;top:${c.y * 100}%`,
+    onclick: () => { selId = c.id; sfx('click'); draw(); } }, h('div', { class: 'dot' }, '⚔'), h('span', {}, c.name)));
+  // a Danish camp: how strong it is, what you win, and the button to gather an army
+  const drawCamp = (c) => {
+    const src = armySources(c.id); const danes = Math.round(campPower(c));
+    screen(h('div', { class: 'panel' },
+      h('h2', {}, rg.region.title),
+      h('div', { class: 'wessex' }, regionSvg(rg),
+        ...BURHS.map(x => h('button', { class: 'burh ' + (n.held[x.id]?.done ? 'held' : n.open.includes(x.id) ? 'open' : 'locked'), style: `left:${x.x * 100}%;top:${x.y * 100}%`,
+          onclick: () => { selId = x.id; sfx('click'); draw(); } }, h('div', { class: 'dot' }, n.held[x.id]?.done ? '✓' : n.open.includes(x.id) ? '★' : '🔒'), h('span', {}, x.name))),
+        ...campDots()),
+      h('h3', {}, `⚔ Danish camp: ${c.name} (${c.year})`),
+      h('p', {}, c.fact),
+      h('div', { class: 'campinfo' },
+        h('p', {}, h('b', {}, 'Strength: '), '★'.repeat(c.str) + '☆'.repeat(3 - c.str), ` · a jarl and about ${danes - 1} Danes behind a palisade` + (c.str >= 2 ? ' with watchtowers' : '') + '.'),
+        h('p', {}, h('b', {}, 'Win: '), `${fmt(campLoot(c))} silver of loot for the treasury, and ${c.name} becomes a new burh site you can found.`),
+        h('p', {}, h('b', {}, 'Careful: '), 'the soldiers you send really leave their burh. Anyone who dies is gone. The survivors walk home after the battle.')),
+      h('div', { class: 'opts' },
+        src.length ? h('button', { class: 'btn gold', onclick: () => { sfx('click'); musterScreen(c, src, () => draw()); } }, '⚔ Gather an army') :
+          h('span', {}, 'None of your burhs has soldiers yet. Train some at a Muster Ground, then come back.'),
+        h('button', { class: 'btn ghost', onclick: () => { sfx('click'); showTitle(); } }, '◀ Back'))));
+  };
   draw();
+}
+// pick a burh and how many of each soldier to send (and maybe a ram)
+function musterScreen(c, src, back) {
+  let from = src.reduce((a, b) => (b.a.total > a.a.total ? b : a), src[0]).id;
+  let picks = null, ram = false;
+  const draw = () => {
+    const s = src.find(x => x.id === from); if (!picks) { picks = { ...s.a.n }; ram = false; }
+    const total = Object.values(picks).reduce((a, b) => a + b, 0), danes = Math.round(campPower(c));
+    const power = (picks.spearman || 0) * 1.2 + (picks.archer || 0) + (picks.thegn || 0) * 2.5 + (ram ? 2 : 0); // rough: tested with the dev harness (H.conquest)
+    const odds = power >= danes * 1.5 ? ['Good odds', 'good'] : power >= danes * 0.95 ? ['Close fight: expect to lose men', 'warn'] : ['Risky! You will probably lose', 'bad'];
+    const set = (k, v) => { picks[k] = Math.max(0, Math.min(s.a.n[k], v)); sfx('click'); draw(); };
+    const row = (k) => h('div', { class: 'pick' }, h('span', {}, U[k].plural),
+      h('button', { class: 'btn ghost step', onclick: () => set(k, 0) }, 'None'),
+      h('button', { class: 'btn ghost step', onclick: () => set(k, (picks[k] || 0) - 1) }, '−'),
+      h('b', {}, `${picks[k] || 0} / ${s.a.n[k]}`),
+      h('button', { class: 'btn ghost step', onclick: () => set(k, (picks[k] || 0) + 1) }, '+'),
+      h('button', { class: 'btn ghost step', onclick: () => set(k, s.a.n[k]) }, 'All'));
+    screen(h('div', { class: 'panel' },
+      h('h2', {}, `⚔ March on ${c.name}`),
+      h('p', {}, 'Which burh sends the army?'),
+      h('div', { class: 'opts' }, ...src.map(x => h('button', { class: 'btn small' + (x.id === from ? ' gold' : ' ghost'), onclick: () => { from = x.id; picks = null; sfx('click'); draw(); } }, `${x.b.name} (${x.a.total})`))),
+      h('div', { class: 'picks' }, ...Object.keys(s.a.n).map(row)),
+      h('label', { class: 'pick' + (s.a.ram ? '' : ' off') }, h('input', { type: 'checkbox', checked: ram || null, disabled: !s.a.ram || null, onchange: (e) => { ram = e.target.checked; draw(); } }),
+        ` Build a battering ram (${RAM_COST.wood} wood, ${RAM_COST.silver} silver from ${s.b.name}). It smashes gates fast but can't fight.` + (s.a.ram ? '' : ' (Not enough there.)')),
+      h('p', {}, `Your army: ${total} men${ram ? ' and a ram' : ''}. The camp: about ${danes} Danes. `, h('b', { class: 'odds ' + odds[1] }, odds[0])),
+      total >= s.a.total && s.a.total ? h('p', {}, h('small', {}, `⚠ That leaves ${s.b.name} with no soldiers. Raids there wait until you go back, but be ready when you do.`)) : null,
+      h('div', { class: 'opts' },
+        h('button', { class: 'btn gold', onclick: () => { if (!total) { toast('Pick at least one soldier.', 'warn', 3); return; } sfx('click'); startConquest(c, from, picks, ram); } }, '⚔ March!'),
+        h('button', { class: 'btn ghost', onclick: () => { sfx('click'); back(); } }, '◀ Back'))));
+  };
+  draw();
+}
+function startConquest(c, from, picks, ram) {
+  const r = takeArmy(c.id, from, picks, ram); if (!r.ok) { toast(r.why, 'warn', 5); return; }
+  G.attract = false; stopGuide(); stopLesson();
+  newGame(conquestGame(c, r.march));
+  afterStart();
+  centerOn(G.war.home[0], (G.war.home[1] + G.war.center[1]) / 2 + 3); clampCam();
+  toast(`Your army reaches ${c.name}. Select your men (⚔ Troops) and tap the Danish gate, wall or tents to attack!`, 'event', 9);
 }
 function crownScreen() {
   const n = net(); const old = reign();
@@ -201,13 +270,15 @@ function saveGame() {
   const n = net(); recordTribute(G.burh, (5 + peasants().length) * ladderMult(lvOf('homes')) * (lrank('steward') >= 5 || G.off?.ealdorman || G.oldEald ? 2 : 1) * (gskill('tolls') ? 2 : 1) * renownMult(), n.held[G.burh]?.done); save();
   return store.set('htb-save-' + G.burh, snapshot());
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && !G.attract) saveGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !G.attract) { saveGame(); noteAlive(); } });
+window.addEventListener('pagehide', () => { if (!G.attract) noteAlive(); });
 
 // ---------------------------------------------------------------- events
 function wireEvents() {
   on('over', (o) => {
     sfx(o.win ? 'victory' : 'lose'); setMood('calm');
     const n = net();
+    if (G.mode === 'conquest') { const r = finishConquest(o.win); conquestOver(o, r); return; }
     if (G.mode === 'scenario' && o.win) { n.scen[G.scen.id] = true; saveNet(n); }
     if (G.mode === 'endless' && !o.win) store.del('htb-save-' + G.burh);
     const again = () => { closeModal(); if (G.mode === 'scenario') startScenario(SCENARIOS.find(s => s.id === G.scen.id)); else startEndless(G.burh, true); };
@@ -230,7 +301,7 @@ function wireEvents() {
       syncTribute(); saveNet(n); saveGame();
     }
   });
-  on('death', (u) => { if (u.side === 1 || u.role === 'troop') sfx('death'); });
+  on('death', (u) => { if (u.side === 1 || u.role === 'troop') sfx('death'); if (G.mode === 'conquest' && u.side === 0 && u.role === 'troop') noteAlive(); });
   on('swing', (u) => sfx(u.kind === 'archer' || u.kind === 'danearcher' ? 'arrow' : 'hit'));
   on('smash', () => { sfx('smash'); });
   on('deliver', () => sfx('deliver'));
@@ -239,20 +310,32 @@ function wireEvents() {
   on('built', () => {});
   on('modal', () => {});
 }
-function toTitle() { saveGame(); stopGuide(); stopLesson(); attract(); showTitle(); $('info').hidden = true; }
+function toTitle() {
+  if (G.mode === 'conquest' && !G.over) { const r = finishConquest(false); if (r) toast(r.failed ? "Couldn't save the march home (storage full?). Your men will come home next time the game opens." : `🎺 Retreat! ${r.home} men march home to ${r.from?.name}.`, 'event', 7); }
+  saveGame(); stopGuide(); stopLesson(); attract(); showTitle(); $('info').hidden = true;
+}
+function conquestOver(o, r) {
+  openModalWith({ locked: true }, h('h2', {}, o.win ? '🏆 Victory!' : '🔥 Defeat'), h('p', {}, o.why),
+    r?.failed ? h('p', {}, "Couldn't save (storage full?). Your men will come home next time the game opens, but the camp stays Danish.") : r ? h('p', {}, (o.win ? `Loot: ${fmt(r.loot)} silver for the kingdom treasury. ${r.camp.name} is now a burh site: found it from the burh map. ` : '') +
+      `${r.home} soldier${r.home === 1 ? '' : 's'} march${r.home === 1 ? 'es' : ''} home to ${r.from?.name}` + (r.lost ? `, ${r.lost} fell in the fight.` : ', and nobody was lost!')) : null,
+    factCard(),
+    h('div', { class: 'opts', style: 'margin-top:10px' }, h('button', { class: 'btn gold', onclick: () => { closeModal(); stopLesson(); attract(); showNetwork(); } }, '🗺 Burh map'),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); toTitle(); } }, 'Title screen')));
+}
 
 function openMenu() {
   sfx('click'); const wasPaused = G.paused; setSpeed(0);
   const resume = () => { if (!wasPaused && !G.over) setSpeed(G.speedPrev || 1); };
   openModalWith({ onClose: resume }, h('h2', {}, 'Menu'),
-    G.mode === 'endless' ? h('p', {}, `${burhById(G.burh)?.name} · raids survived: ${G.raid.survived} · Danes beaten: ${G.stats.kills}`) : h('p', {}, G.opt?.scen ? '' : ''),
+    G.mode === 'endless' ? h('p', {}, `${burhById(G.burh)?.name} · raids survived: ${G.raid.survived} · Danes beaten: ${G.stats.kills}`) : G.mode === 'conquest' ? h('p', {}, `Attacking ${G.war.camp.name} · Danes beaten: ${G.stats.kills}`) : null,
     h('div', { class: 'opts' },
       h('button', { class: 'btn gold', onclick: closeModal }, '▶ Resume'),
       h('button', { class: 'btn', onclick: () => { closeModal(); openHowTo(); } }, '❓ How to play'),
       G.mode === 'endless' ? h('button', { class: 'btn', onclick: () => { closeModal(); startGuide(); } }, '📜 Reeve\'s guide') : null,
       G.mode === 'endless' ? h('button', { class: 'btn', onclick: () => { lessonsMenu(); } }, '📜 Reeve\'s lessons') : null,
       G.mode === 'endless' ? h('button', { class: 'btn', onclick: () => { const ok = saveGame(); closeModal(); toast(ok ? 'Saved!' : "Couldn't save (private browsing or storage full?)", ok ? 'good' : 'warn', 3); } }, '💾 Save') : null,
-      h('button', { class: 'btn ghost', onclick: () => { closeModal(); toTitle(); } }, G.mode === 'endless' ? 'Save & quit' : 'Quit to title')),
+      G.mode === 'conquest' ? h('button', { class: 'btn', onclick: () => { lessonsMenu(); } }, '📜 Reeve\'s lessons') : null,
+      h('button', { class: 'btn ghost', onclick: () => { if (G.mode === 'conquest' && !confirm('Sound the retreat? Your men march home and the camp stays Danish.')) return; closeModal(); toTitle(); } }, G.mode === 'endless' ? 'Save & quit' : G.mode === 'conquest' ? '🎺 Sound the retreat' : 'Quit to title')),
     h('h3', {}, 'Sound'), soundToggles(), factCard());
 }
 

@@ -1,6 +1,6 @@
 // How-to-play pages + Reeve Wulfric's step-by-step guide. Update this whenever a feature changes!
 import { G, on, troops, afford } from './game.js';
-import { K, reignDone } from './kingdom.js';
+import { K, reignDone, reign } from './kingdom.js';
 import { GENERAL, BUILDER, WALLER, STEWARD, SPYMASTER, lead, nextCost, TOP } from './leaders.js';
 import { thumb } from './assets.js';
 import { h, $, openModal, closeModal } from './ui.js';
@@ -76,6 +76,13 @@ export const PAGES = () => [
     'Once your burh grows, the Danes slip spies in among the newcomers. A spy pretends to be a villager, but now and then he knocks someone down, starts a fire, or spoils the bread.',
     'Clues: a spy never takes a job, keeps wandering off alone, and sometimes you catch the glint of a hidden axe ✦. Tap him and choose 🕵 Accuse of spying. Catch one for silver, but accuse an honest villager and popularity drops by 8.',
     '🕵 Spymaster: Watchman → Gate-ward → Informer → Spy-catcher → King\'s Ear → Spymaster. His men catch spies at the gate, count and mark the hidden ones (👁), then hunt them down. Tree: Root them out (bounties, patrols, the stocks) or Double agents (smaller raids, early warning, fewer spies, Danish secrets).' ] },
+  { t: 'Attacking Danish camps', s: 'b_danetent', p: [
+    'On the burh map, the red ⚔ marks are Danish camps. Tap one to see how strong it is (★ to ★★★) and what you win.',
+    'Tap ⚔ Gather an army, pick which burh sends soldiers and how many of each (− / +, or None / All), and maybe a battering ram (80 wood and 40 silver from that burh). The soldiers really leave that burh, and anyone who dies is gone.',
+    'In the battle, select your troops and tap the Danish gate, a wall piece or a tent to attack it. The ram smashes gates fastest. Archers shoot fire arrows at whatever you point them at, and shoot any Dane in range.',
+    'Danish archers shoot over their wall, and the rest rush out when you come close. Kill the Danes and burn the jarl\'s longhouse in the middle to win.',
+    'Win: loot for the treasury, and the camp becomes a new burh you can found. Going badly? ☰ Menu → Sound the retreat brings the survivors home. Wounded men come home still wounded, and heal there.',
+    'Your War Leader helps on the attack too: idle men join in on whatever the army is breaking, and once the Danes are dead he sends them at the wall to break in. Shield Leader: wounded men heal between fights. Captain: stragglers rejoin the army. Thegn: badly wounded men fall back to your camp. Ealdorman: he hunts down the last Danes.' ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
@@ -110,7 +117,7 @@ export function openHowTo(start = 0) {
 }
 
 // ---------------------------------------------------------------- Reeve guide
-const count = (t) => G.buildings.filter(b => b.type === t).length;
+const count = (t) => G.buildings.filter(b => b.type === t && !b.dane).length;
 let STEPS = [];
 function makeSteps(startTroops) {
   return [
@@ -167,6 +174,13 @@ const res = (k) => (G.res[k] || 0);
 const modalOpen = () => !$('modal').hidden;
 const impOn = (tab) => modalOpen() && G._impTab === tab && $('modalBody').querySelector('.tabs2');
 export const LESSONS = [
+  // first, so the 'groups' lesson doesn't jump in ahead of it in battle
+  { id: 'attack', name: 'Your first attack', when: () => G && G.mode === 'conquest', steps: [
+    { text: () => 'There\'s the Danish camp, my lord! Tap <b>⚔ Troops</b> to pick your whole army.', hl: ['#troopsBtn'], done: () => G.sel.size > 0 },
+    { text: () => 'Now tap the Danish <b>gate</b> (in the middle of the near wall) or any <b>wall piece</b>. Your men hack at it. If you brought the <b>ram</b>, send it at the gate: it smashes gates fastest, but it can\'t fight, so keep your men round it.', done: () => G.units.some(u => !u.dead && u.side === 0 && u.tb) },
+    { text: () => 'Their archers shoot over the wall. Pick your archers (the <b>Archers</b> button in the troop panel) and tap a Dane, a tent or the wall: they shoot fire arrows from range.', next: true },
+    { text: () => 'Kill the Danes and burn the <b>jarl\'s longhouse</b> in the middle to win. Going badly? ☰ Menu → <b>Sound the retreat</b> brings the survivors home.', next: true },
+    { text: () => 'Your <b>War Leader</b> helps here too: idle men join the attack, and as he rises the wounded heal, stragglers regroup, the badly hurt fall back to camp, and at Ealdorman he hunts down the last Danes.', next: true, last: true } ] },
   { id: 'walls2', name: 'Changing a wall plan', when: () => count('palisade') + count('stonewall') >= 6, steps: [
     { text: () => `About walls, my lord: after you draw a wall plan you can still change it. ${touch() ? 'Drag' : 'Drag'} again from the <b>end</b> of the plan to add a corner, tap <b>✕</b> to throw it away, or draw <b>Stone Wall</b> over a palisade to upgrade it. ⛏ <b>Remove</b> + drag knocks down a whole stretch.`, next: true },
     { text: () => 'If <b>✓ Build</b> looks grey, tap it anyway: I\'ll tell you what\'s wrong (not enough stone, trees in the way, land you haven\'t claimed yet...).', next: true, last: true } ] },
@@ -197,6 +211,9 @@ export const LESSONS = [
     { text: () => 'But be careful: accuse an honest villager and the town gets upset (−8 popularity). Or hire a <b>Spymaster</b> (📈 Improve → 🛡 Leaders): his watchmen catch spies at the gate, and later he hunts them down himself.', hl: ['#improveBtn'], next: true, last: true } ] },
   { id: 'spymaster', name: 'Your Spymaster', when: () => endless() && lead('spymaster').rank >= 1, steps: [
     { text: () => 'Your <b>Spymaster</b> now watches the gate. Promote him: at <b>Informer</b> he tells you how many spies are hiding and marks troublemakers with 👁; at <b>Spy-catcher</b> he catches them himself; at the top his tree opens (Root them out, or Double agents that make raids smaller).', next: true, last: true } ] },
+  { id: 'camps', name: 'Attacking Danish camps', when: () => endless() && troops().length >= 8 && K.n && reign().camps.some(c => !K.n.won[c.id]), steps: [
+    { text: () => 'My lord, your army is getting strong! On the <b>burh map</b> (☰ Menu → Save &amp; quit → Endless), the red <b>⚔</b> marks are <b>Danish camps</b>. Tap one to see how strong it is, then gather soldiers from any of your burhs and march on it.', next: true },
+    { text: () => 'Win, and the camp becomes a <b>new burh</b> you can found, with loot for the treasury. But the men you send really leave this burh, and the ones who fall are gone, so don\'t leave the walls empty.', next: true, last: true } ] },
   { id: 'learning', name: 'Learning', when: () => endless() && (count('church') >= 1 || res('silver') > 3000), steps: [
     { text: () => 'Monks at a <b>Minster Church</b> (Town tab) turn silver into <b>📚 Learning</b>. Spend it in 📈 Improve → 📚 Learning on Alfred\'s real reforms: his law code, longships, stone burhs... Learning helps every burh, for ever.', next: true, last: true } ] },
   { id: 'crown', name: 'Passing the crown', when: () => endless() && K.n && reignDone(), steps: [

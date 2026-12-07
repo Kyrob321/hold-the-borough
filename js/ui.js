@@ -149,6 +149,8 @@ export function updateUI(dt) {
   }
   $('popVal').textContent = Math.round(G.popularity);
   $('improveBtn').hidden = G.mode !== 'endless';
+  const war = G.mode === 'conquest'; // attacking a Danish camp: no town to run
+  for (const id of ['dock', 'reeveBtn', 'demoBtn', 'popBtn', 'peopleChip', 'resbar']) $(id).hidden = war;
   const pd = $('popDelta'); pd.textContent = G.popDelta ? (G.popDelta > 0 ? '+' : '') + G.popDelta : ''; pd.className = G.popDelta > 0 ? 'up' : G.popDelta < 0 ? 'down' : '';
   $('heart').style.color = G.popularity >= 50 ? '#c33' : '#777';
   $('people').textContent = `${peasants().length}/${housing()}`;
@@ -215,7 +217,7 @@ function showSelInfo() {
     h('p', {}, Object.entries(counts).map(([k, n]) => `${n} × ${U[k].name}`).join(', ')),
     kinds.length > 1 ? h('div', { class: 'chips' }, chip(null, 'All', troops().length), ...kinds.map(k => chip(k, U[k].plural, army[k]))) : null,
     us.length === 1 && U[us[0].kind].desc ? h('p', {}, h('i', {}, U[us[0].kind].desc)) : null,
-    h('p', {}, h('b', {}, 'Tap the ground '), 'to march there. ', h('b', {}, 'Tap a Dane '), 'to attack. ', h('b', {}, 'Tap a wall, gate or tower '), 'to man it (they climb up at a gate or tower).'),
+    h('p', {}, h('b', {}, 'Tap the ground '), 'to march there. ', h('b', {}, 'Tap a Dane '), 'to attack. ', ...(G.mode === 'conquest' ? [h('b', {}, 'Tap a Danish gate, wall or tent '), 'to break it (archers shoot fire arrows).'] : [h('b', {}, 'Tap a wall, gate or tower '), 'to man it (they climb up at a gate or tower).'])),
     h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { orderStop(G.sel); sfx('click'); } }, 'Hold here'),
       h('button', { class: 'btn small ghost', onclick: () => { G.sel.clear(); emit('select'); } }, 'Deselect')));
 }
@@ -231,7 +233,13 @@ function showUnitInfo(u) {
       h('button', { class: 'btn small', style: 'margin-top:6px', onclick: () => { const r = accuse(u); sfx(r.spy ? 'victory' : 'deny'); $('info').hidden = true; } }, '🕵 Accuse of spying')) : null);
 }
 function showBInfo(b) {
-  const d = B[b.type]; const kids = [h('h3', {}, d.name)];
+  const d = B[b.type]; const kids = [h('h3', {}, b.dane && !/^(Danish|Jarl)/.test(d.name) ? 'Danish ' + d.name : d.name)];
+  if (b.dane) { // part of a Danish camp: you break it, you don't run it
+    kids.push(h('div', { class: 'hp' }, h('i', { style: `width:${b.hp / b.maxhp * 100}%` })),
+      h('p', {}, B[b.type].gate ? 'Their gate. A battering ram smashes it fast; spearmen and thegns can hack it down too.' : isDefense(b) ? 'Part of the Danish palisade. Break a hole and your men can get inside.' : d.desc),
+      h('p', {}, h('i', {}, 'Select your troops (⚔ Troops), then tap this to attack it. Archers shoot fire arrows at it from range.')));
+    return panel(...kids);
+  }
   kids.push(h('div', { class: 'hp' }, h('i', { style: `width:${b.hp / b.maxhp * 100}%` })));
   kids.push(h('p', {}, d.desc));
   if (d.job) {
