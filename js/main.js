@@ -1,6 +1,7 @@
 // Hold the Borough: boot, screens, loop, saves.
 import { loadAtlas, thumb } from './assets.js';
-import { G, newGame, step, on, toast, snapshot, restore, troops, emit, placeBuilding, peasants, lvOf } from './game.js';
+import { G, newGame, step, on, toast, snapshot, restore, troops, emit, placeBuilding, peasants, lvOf, lrank } from './game.js';
+import { skill as gskill } from './leaders.js';
 import { RAIDS_TO_UNLOCK, FACTS, LAND, fmt, ladderMult } from './data.js';
 import { K, load, save, store, reign, burhById, accrue, recordTribute, syncTribute, tributeRate, reignDone, renownGain, passCrown, renownMult } from './kingdom.js';
 import { initRender, render, resize, centerOn, clampCam, cam, view, invalidateTerrain } from './render.js';
@@ -10,7 +11,7 @@ import { unlockAudio, sfx, setMood } from './audio.js';
 import { openHowTo, startGuide, guideTick, stop as stopGuide, lessonTick, stopLesson, lessonsMenu } from './tutorial.js';
 import { SCENARIOS } from './scenarios.js';
 
-const VERSION = '2.1';
+const VERSION = '2.2';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 
@@ -197,7 +198,7 @@ function afterStart() {
 function saveGame() {
   if (!(G.mode === 'endless' && G.ready && !G.over && G.burh)) return true;
   // what this burh will pay the treasury per minute once you're playing elsewhere (or away)
-  const n = net(); recordTribute(G.burh, (5 + peasants().length) * ladderMult(lvOf('homes')) * (G.off?.ealdorman ? 2 : 1) * renownMult(), n.held[G.burh]?.done); save();
+  const n = net(); recordTribute(G.burh, (5 + peasants().length) * ladderMult(lvOf('homes')) * (lrank('steward') >= 5 || G.off?.ealdorman || G.oldEald ? 2 : 1) * (gskill('tolls') ? 2 : 1) * renownMult(), n.held[G.burh]?.done); save();
   return store.set('htb-save-' + G.burh, snapshot());
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && !G.attract) saveGame(); });

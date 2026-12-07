@@ -1,6 +1,6 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader } from './game.js';
-import { GENERAL, lead, rankName, nextCost, points, canLearn, learn as learnSkill, rethinkCost, TOP } from './leaders.js';
+import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank } from './game.js';
+import { GENERAL, LEADERS, lead, rankName, nextCost, points, canLearn, learn as learnSkill, rethinkCost, TOP } from './leaders.js';
 import { K, save, accrue, tributeRate, takeTreasury, TECHS, OFFICIALS, has as techHas, buyTech, buyGreat, greatCost } from './kingdom.js';
 import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND } from './data.js';
 import { thumb, has } from './assets.js';
@@ -88,9 +88,9 @@ function buildCards() {
   for (const [id, d] of Object.entries(B)) {
     if (d.cat !== curCat) continue;
     const spr = d.wall ? (d.wall === 'pal' ? 'w_pal_10' : 'w_stone_10') : d.gate ? `g_${d.gate}_x` : d.sprite;
-    const c = h('button', { class: 'card' + (tool.kind === 'build' && tool.type === id ? ' on' : '') + (afford(d.cost) ? '' : ' cant'), 'data-b': id,
+    const c = h('button', { class: 'card' + (tool.kind === 'build' && tool.type === id ? ' on' : '') + (afford(bCost(id)) ? '' : ' cant'), 'data-b': id,
       onclick: () => { sfx('click'); if (tool.kind === 'build' && tool.type === id) setTool(null); else { setTool('build', id); showBuildInfo(id); } } },
-      thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, costText(d.cost)));
+      thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, costText(bCost(id))));
     cards.append(c);
   }
   if (curCat === 'army') {
@@ -158,7 +158,7 @@ export function updateUI(dt) {
   drawMinimap($('mini'));
   if (!$('info').hidden && (infoT -= 0.25) <= 0) { infoT = 1; refreshInfo(true); }
   // card affordability
-  document.querySelectorAll('.card[data-b]').forEach(c => c.classList.toggle('cant', !afford(B[c.dataset.b].cost)));
+  document.querySelectorAll('.card[data-b]').forEach(c => c.classList.toggle('cant', !afford(bCost(c.dataset.b))));
   document.querySelectorAll('.card[data-u]').forEach(c => c.classList.toggle('cant', !afford(U[c.dataset.u].cost)));
 }
 let infoT = 0; let pendingDemo = null;
@@ -187,7 +187,7 @@ function panel(...kids) {
 }
 function showBuildInfo(id) {
   const d = B[id];
-  panel(h('h3', {}, d.name), h('p', {}, d.desc), h('p', {}, h('b', {}, 'Cost: '), costText(d.cost)),
+  panel(h('h3', {}, d.name), h('p', {}, d.desc), h('p', {}, h('b', {}, 'Cost: '), costText(bCost(id))),
     h('p', {}, h('i', {}, d.drag ? 'Drag to draw a wall plan. Drag again from its end to add a corner. Then ✓ Build, or ✕ to throw it away.' + (d.wall === 'stone' ? ' Drawing over a palisade upgrades it to stone.' : '') : (matchMedia('(pointer: coarse)').matches ? 'Tap the map to place it, then tap again (or ✓) to build.' : 'Click the map to build. Esc to stop.'))));
   $('info').classList.add('hint'); // build hints never block clicks on the map
 }
@@ -226,7 +226,9 @@ function showUnitInfo(u) {
   const d = U[u.kind];
   panel(h('h3', {}, d.name), h('div', { class: 'hp' }, h('i', { style: `width:${u.hp / u.maxhp * 100}%` })),
     h('p', {}, u.side ? 'A Dane! Select your troops (⚔ Troops) and tap this raider to attack.' :
-      u.role === 'worker' ? `Working at the ${B[G.bmap.get(u.home)?.type]?.name || 'job'}.` : 'An idle peasant waiting at the campfire for work, or to be called up to the fyrd.'));
+      u.role === 'worker' ? `Working at the ${B[G.bmap.get(u.home)?.type]?.name || 'job'}.` : 'An idle peasant waiting at the campfire for work, or to be called up to the fyrd.'),
+    !u.side && u.role !== 'troop' && G.mode === 'endless' ? h('p', {}, h('small', {}, '🕵 Danish spies pretend to be villagers. They never take a job, slip off alone, and you may catch the glint of a hidden axe.'),
+      h('button', { class: 'btn small', style: 'margin-top:6px', onclick: () => { const r = accuse(u); sfx(r.spy ? 'victory' : 'deny'); $('info').hidden = true; } }, '🕵 Accuse of spying')) : null);
 }
 function showBInfo(b) {
   const d = B[b.type]; const kids = [h('h3', {}, d.name)];
@@ -322,7 +324,7 @@ export function openImprove(tab) {
         costBtn('Upgrade', costText(c), afford(c), buy(() => upgradeLadder(id), (r) => `New tools: ${r.name}!`)));
     });
     const cl = G.claim; const land = cl ? (() => {
-      const c = claimCost(cl.n), w = cl.x1 - cl.x0 + 1, hh = cl.y1 - cl.y0 + 1;
+      const c = claimPrice(), w = cl.x1 - cl.x0 + 1, hh = cl.y1 - cl.y0 + 1;
       return h('div', { class: 'ladder' }, h('span', { class: 'big' }, '🗺'),
         h('div', { class: 'lad-txt' }, h('b', {}, 'Claim more hides'), h('small', {}, `Your land: ${w} × ${hh}. Pushes the border out ${LAND.step} tiles each way: new woods, stone and room to build.`)),
         canClaim() ? costBtn('Claim', costText(c), afford(c), buy(claimLand)) : h('small', {}, 'All land claimed!'));
@@ -331,16 +333,8 @@ export function openImprove(tab) {
   } else if (impTab === 'officials') {
     const cfg = G.offCfg;
     const setting = (label, key, vals) => h('div', { class: 'opts small' }, h('small', {}, label), ...vals.map(v => h('button', { class: 'opt' + (cfg[key] === v ? ' on' : ''), onclick: () => { cfg[key] = v; sfx('click'); openImprove(impTab); } }, fmt(v))));
-    body = [leaderCard(GENERAL, setting, buy, costBtn),
-      h('h3', { class: 'sub' }, '👥 Town officials'),
-      h('p', {}, "Officials run parts of this burh for you, once a month. Each one is hired once, for this burh only. (Soon they'll serve under new leaders: a Master Builder, a Wall Master and a Steward.)"),
-      ...OFFICIALS.map(o => h('div', { class: 'ladder' }, h('span', { class: 'big' }, { portreeve: '⚖', wallward: '🧱', hayward: '🌾', shirereeve: '🛡', ealdorman: '👑' }[o.id]),
-        h('div', { class: 'lad-txt' }, h('b', {}, o.name + (G.off[o.id] ? ' ✓' : '')), h('small', {}, o.desc),
-          G.off[o.id] && G.offLog?.[o.id] ? h('small', { class: 'next' }, 'Last month: ' + G.offLog[o.id]) : h('small', { class: 'next' }, '📜 ' + o.fact),
-          G.off[o.id] && o.id === 'portreeve' ? setting('Keep:', 'keep', [100, 500, 2000, 10000, 100000]) : null,
-          null),
-        G.off[o.id] ? h('button', { class: 'btn small ghost', onclick: () => { if (!confirm(`Dismiss the ${o.name}? You won't get the cost back.`)) return; fireOfficial(o.id); sfx('click'); openImprove(impTab); } }, 'Dismiss')
-          : costBtn('Hire', costText(o.cost), afford(o.cost), buy(() => hireOfficial(o.id), (r) => `${r.o.name} hired!`))))];
+    body = [h('p', {}, 'Leaders do parts of the job for you. Hire one, then promote him: every rank adds something new, and at the top his skill tree opens. They serve every burh, and stay when the crown passes.'),
+      ...LEADERS.map(L => leaderCard(L, setting, buy, costBtn))];
   } else {
     const churches = G.buildings.filter(b => b.type === 'church').length;
     const gl = kn.great, gc = greatCost(gl);
@@ -362,25 +356,32 @@ function leaderCard(L, setting, buy, costBtn) {
   const s = lead(L.id), r = s.rank, c = nextCost(L), top = r >= TOP;
   const head = h('div', { class: 'ladder lead-head' }, h('span', { class: 'big' }, L.icon),
     h('div', { class: 'lad-txt' }, h('b', {}, `${L.name}: ${rankName(L, r)}${s.vet ? ' ★' + s.vet : ''}`),
-      h('small', {}, r ? `Serves every burh in the kingdom. His drilling makes soldiers ${Math.round(5 * (r + s.vet))}% stronger.` : L.blurb),
-      r && G.offLog?.general ? h('small', { class: 'next' }, 'Last order: ' + G.offLog.general) : null,
-      r ? h('div', { class: 'opts small' }, h('small', {}, 'Let him command here:'), ...[[true, 'Yes'], [false, 'No']].map(([v, l]) => h('button', { class: 'opt' + ((G.offCfg.gen ?? true) === v ? ' on' : ''), onclick: () => { G.offCfg.gen = v; sfx('click'); openImprove('officials'); } }, l))) : null,
-      r >= 2 ? setting('Army size:', 'army', [10, 20, 40, 80, 160]) : null),
-    costBtn(r ? (top ? 'Veteran ★' + (s.vet + 1) : 'Promote') : 'Hire', costText(c), afford(c), buy(() => promoteLeader(L), (x) => x.s.rank === 1 && !x.s.vet ? `${L.name} hired as a ${x.name}!` : top ? `Veteran ★${x.s.vet}: +1 skill point, soldiers 5% stronger.` : `Promoted to ${x.name}!`)));
+      h('small', {}, r ? (L.id === 'general' ? `Serves every burh in the kingdom. His drilling makes soldiers ${Math.round(5 * (r + s.vet))}% stronger.` : 'Serves every burh in the kingdom.') : L.blurb),
+      r && G.offLog?.[L.id] ? h('small', { class: 'next' }, 'Last month: ' + G.offLog[L.id]) : null,
+      r ? h('div', { class: 'opts small' }, h('small', {}, 'Let him work in this burh:'), ...[[true, 'Yes'], [false, 'No']].map(([v, l]) => h('button', { class: 'opt' + ((G.offCfg[onKey(L)] ?? true) === v ? ' on' : ''), onclick: () => { G.offCfg[onKey(L)] = v; sfx('click'); openImprove('officials'); } }, l))) : null,
+      L.id === 'general' && r >= 2 ? setting('Army size:', 'army', [10, 20, 40, 80, 160]) : null,
+      L.id === 'steward' && r >= 3 ? setting('Keep (sells the rest):', 'keep', [100, 500, 2000, 10000, 100000]) : null,
+      L.id === 'spymaster' && r >= 3 ? h('small', { class: 'next' }, G.spyCount ? `👁 ${G.spyCount} ${G.spyCount > 1 ? 'spies are' : 'spy is'} hiding in this burh (as of last month).` : '👁 No spies found last month.') : null,
+      L.id === 'spymaster' && G.stats.spies ? h('small', {}, `Spies caught here: ${G.stats.spies}`) : null),
+    costBtn(r ? (top ? 'Veteran ★' + (s.vet + 1) : 'Promote') : 'Hire', costText(c), afford(c), buy(() => promoteLeader(L), (x) => x.s.rank === 1 && !x.s.vet ? `${L.name} hired as a ${x.name}!` : top ? `Veteran ★${x.s.vet}: +1 skill point${L.id === 'general' ? ', soldiers 5% stronger' : ''}.` : `Promoted to ${x.name}!`)));
   const ranks = h('div', { class: 'ranks' }, ...L.ranks.map((k, i) => h('div', { class: 'rank' + (i < r ? ' got' : i === r ? ' next' : '') },
     h('b', {}, `${i < r ? '✅' : i === r ? '⬆' : '🔒'} ${i + 1}. ${k.name}`), h('small', {}, k.power), i === r ? h('small', { class: 'next' }, '📜 ' + k.fact) : null)));
   let tree = null;
   if (top) {
     const pts = points(L);
     tree = h('div', { class: 'tree' }, h('p', {}, h('b', {}, `Skill tree: ${pts} point${pts === 1 ? '' : 's'} to spend.`), ' Each veteran level gives one more. Pick a side, or save up for both.'),
-      h('div', { class: 'branches' }, ...L.tree.map(br => h('div', { class: 'branch' }, h('b', {}, br.id === 'atk' ? '⚔ ' + br.name : '🛡 ' + br.name), h('small', {}, br.desc),
+      h('div', { class: 'branches' }, ...L.tree.map(br => h('div', { class: 'branch' }, h('b', {}, (br.icon || (br.id === 'atk' ? '⚔' : '🛡')) + ' ' + br.name), h('small', {}, br.desc),
         ...br.nodes.map((nd, i) => { const got = s.tree[nd.id], ck = canLearn(L, br.id, i);
           return h('div', { class: 'node' + (got ? ' got' : '') }, h('b', {}, (got ? '✅ ' : '') + nd.name), h('small', {}, nd.desc),
             got ? null : h('button', { class: 'btn small' + (ck.ok ? ' gold' : ''), disabled: ck.ok ? null : '', title: ck.why || '', onclick: buy(() => learnSkill(L, br.id, i), () => `Learned: ${nd.name}!`) }, ck.ok ? 'Learn (1 point)' : ck.why)); })))),
       s.spent ? costBtn('Rethink tactics (all points back)', costText(rethinkCost(L)), afford(rethinkCost(L)), buy(() => rethinkLeader(L), () => 'Points back. Choose again!')) : null);
   }
-  return h('div', { class: 'leader' }, head, ranks, tree);
+  const open = openLeaders.get(L.id) ?? (L === LEADERS.find(o => !lead(o.id).rank) || L === LEADERS.find(o => lead(o.id).rank && afford(nextCost(o))));
+  const more = h('button', { class: 'btn small ghost more', onclick: () => { openLeaders.set(L.id, !open); sfx('click'); openImprove('officials'); } }, open ? '▲ Hide ranks' : '▼ Ranks and skills');
+  return h('div', { class: 'leader', 'data-leader': L.id }, head, more, open ? ranks : null, open ? tree : null);
 }
+const openLeaders = new Map();
+const onKey = (L) => L.id === 'general' ? 'gen' : 'on_' + L.id;
 const romanN = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
 
 export function factCard() { return h('div', { class: 'fact' }, '📜 ', FACTS[(Math.random() * FACTS.length) | 0]); }

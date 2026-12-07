@@ -226,3 +226,4 @@ h3.sub { margin: 10px 0 2px; font-family: 'Pirata One', serif; font-weight: 400;
 @media (max-width: 560px) { .branches { grid-template-columns: 1fr; } }
 #guide.over { z-index: 25; top: auto; bottom: calc(8px + var(--safe-b)); }
 .opts.col { flex-direction: column; align-items: stretch; }
+.leader .more { margin-top: 6px; }

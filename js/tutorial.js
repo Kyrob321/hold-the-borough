@@ -1,7 +1,7 @@
 // How-to-play pages + Reeve Wulfric's step-by-step guide. Update this whenever a feature changes!
 import { G, on, troops, afford } from './game.js';
 import { K, reignDone } from './kingdom.js';
-import { GENERAL, lead, nextCost, TOP } from './leaders.js';
+import { GENERAL, BUILDER, WALLER, STEWARD, SPYMASTER, lead, nextCost, TOP } from './leaders.js';
 import { thumb } from './assets.js';
 import { h, $, openModal, closeModal } from './ui.js';
 import { sfx } from './audio.js';
@@ -67,6 +67,15 @@ export const PAGES = () => [
     'Each rank adds a new way he commands your army in raids: gathering idle troops in front of the Danes, keeping the army topped up, sending archers onto the walls, pulling the wounded back to heal, and hunting down the last Danes.',
     'He only commands soldiers you haven\'t given orders to, and sends them back to their posts after the raid. Don\'t want him to? Set "Let him command here" to No.',
     'At War Leader his skill tree opens: Attack (meet them in the field, fury, plunder, ride them down) or Defence (hold the line, sharp eyes, field healers, iron-bound gates). After that, veteran levels never run out. He serves every burh, and stays when the crown passes.' ] },
+  { t: 'More leaders', s: 'b_house', p: [
+    '🔨 Master Builder: Labourer → Carpenter → Wright → Master Wright → King\'s Wright → Master Builder. Builds farms and houses, then woodcutters and a quarry, then workshops; rebuilds what the Danes burn; makes buildings cheaper. Tree: Speed or Grand plans.',
+    '🧱 Wall Master: Ditch-digger → Wall-ward → Gate-keeper → Tower-ward → Burh-reeve → Wall Master. Patches walls, rings the town with a palisade and gates, puts towers on the corners, repairs during raids, then turns timber to stone. Tree: Timber or Stone.',
+    '⚖ Steward: Reeve\'s lad → Bailiff → Port-reeve → Shire-reeve → High-reeve → Steward. Sets bread and taxes, buys bread, sells surplus over your keep-limit, buys new tools, brings in the treasury. Tree: Trade or Happy folk.',
+    'Every leader serves the whole kingdom and stays when the crown passes. Set "Let him work in this burh" to No to do a job yourself.' ] },
+  { t: 'Danish spies', s: 'u_peasant_se_idle0', p: [
+    'Once your burh grows, the Danes slip spies in among the newcomers. A spy pretends to be a villager, but now and then he knocks someone down, starts a fire, or spoils the bread.',
+    'Clues: a spy never takes a job, keeps wandering off alone, and sometimes you catch the glint of a hidden axe ✦. Tap him and choose 🕵 Accuse of spying. Catch one for silver, but accuse an honest villager and popularity drops by 8.',
+    '🕵 Spymaster: Watchman → Gate-ward → Informer → Spy-catcher → King\'s Ear → Spymaster. His men catch spies at the gate, count and mark the hidden ones (👁), then hunt them down. Tree: Root them out (bounties, patrols, the stocks) or Double agents (smaller raids, early warning, fewer spies, Danish secrets).' ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
@@ -170,14 +179,24 @@ export const LESSONS = [
   { id: 'general', name: 'Hiring a War Leader', when: () => endless() && lead('general').rank === 0 && afford(nextCost(GENERAL)), steps: [
     { text: () => 'My lord, you could hire a <b>War Leader</b>! He starts as a plain soldier, and every time you promote him he learns a new way to command your army for you. Tap <b>📈 Improve</b>.', hl: ['#improveBtn'], done: () => impOn('tools') || impOn('officials') || impOn('learning') },
     { text: () => 'Open the <b>🛡 Leaders</b> tab.', hl: ['[data-tab=officials]'], done: () => impOn('officials') },
-    { text: () => 'Tap <b>Hire</b> beside the War Leader.', hl: ['.lead-head .btn.gold'], done: () => lead('general').rank >= 1 },
+    { text: () => 'Tap <b>Hire</b> beside the War Leader.', hl: ['[data-leader=general] .lead-head .btn.gold'], done: () => lead('general').rank >= 1 },
     { text: () => 'When the Danes attack, he gathers your idle troops between the Hall and the Danes. The list shows what each promotion adds: at <b>Captain</b> he puts archers on the walls, and at <b>War Leader</b> his skill tree opens. Rather command yourself? Set <b>Let him command here</b> to No.', next: true, last: true } ] },
   { id: 'promote', name: 'Promoting your War Leader', when: () => endless() && lead('general').rank >= 1 && lead('general').rank < TOP && afford(nextCost(GENERAL)), steps: [
-    { text: () => 'You can afford to <b>promote your War Leader</b>! 📈 Improve → 🛡 Leaders → <b>Promote</b>. Each rank adds a new power and makes every soldier 5% stronger.', hl: ['#improveBtn', '[data-tab=officials]', '.lead-head .btn.gold'], done: () => !afford(nextCost(GENERAL)) || lead('general').rank >= TOP, next: true, last: true } ] },
+    { text: () => 'You can afford to <b>promote your War Leader</b>! 📈 Improve → 🛡 Leaders → <b>Promote</b>. Each rank adds a new power and makes every soldier 5% stronger.', hl: ['#improveBtn', '[data-tab=officials]', '[data-leader=general] .lead-head .btn.gold'], done: () => !afford(nextCost(GENERAL)) || lead('general').rank >= TOP, next: true, last: true } ] },
   { id: 'tree', name: 'The War Leader\'s skill tree', when: () => endless() && lead('general').rank >= TOP, steps: [
     { text: () => 'Your man is a true <b>War Leader</b> now, and his <b>skill tree</b> is open (📈 Improve → 🛡 Leaders). <b>Attack</b> meets the Danes head on and plunders them; <b>Defence</b> holds the walls and keeps your men alive. Each veteran level gives another point, and you can rethink for silver.', next: true, last: true } ] },
-  { id: 'officials', name: 'Town officials', when: () => endless() && res('silver') >= 300 && !Object.keys(G.off || {}).length && lead('general').rank >= 1, steps: [
-    { text: () => 'More help for hire, my lord: under 📈 Improve → 🛡 Leaders, <b>town officials</b> run jobs once a month. The <b>Port-reeve</b> sells surplus, the <b>Hayward</b> builds farms and houses, the <b>Wall-ward</b> patches walls, and the <b>Ealdorman</b> sets bread and taxes.', next: true, last: true } ] },
+  { id: 'hire_builder', name: 'Hiring the Master Builder', when: () => endless() && lead('general').rank >= 1 && lead('builder').rank === 0 && afford(nextCost(BUILDER)), steps: [
+    { text: () => 'Tired of placing every farm and house yourself? A <b>Master Builder</b> grows the town for you. He starts as a labourer building farms and houses; promote him and he builds workshops and rebuilds what the Danes burn. Hire him in 📈 Improve → 🛡 Leaders.', hl: ['#improveBtn', '[data-tab=officials]', '[data-leader=builder] .lead-head .btn.gold'], done: () => lead('builder').rank >= 1, next: true, last: true } ] },
+  { id: 'hire_waller', name: 'Hiring the Wall Master', when: () => endless() && lead('general').rank >= 1 && lead('waller').rank === 0 && afford(nextCost(WALLER)), steps: [
+    { text: () => 'A <b>Wall Master</b> looks after your walls. He starts by patching them; promote him and he rings the whole town with a palisade and gates, adds towers, and turns timber to stone. Hire him in 📈 Improve → 🛡 Leaders.', hl: ['#improveBtn', '[data-tab=officials]', '[data-leader=waller] .lead-head .btn.gold'], done: () => lead('waller').rank >= 1, next: true, last: true } ] },
+  { id: 'hire_steward', name: 'Hiring the Steward', when: () => endless() && lead('general').rank >= 1 && lead('steward').rank === 0 && afford(nextCost(STEWARD)), steps: [
+    { text: () => 'A <b>Steward</b> runs the money. He starts by setting bread and taxes; promote him and he buys bread, sells your surplus, buys new tools and brings in the treasury. Hire him in 📈 Improve → 🛡 Leaders.', hl: ['#improveBtn', '[data-tab=officials]', '[data-leader=steward] .lead-head .btn.gold'], done: () => lead('steward').rank >= 1, next: true, last: true } ] },
+  { id: 'spies', name: 'Danish spies', when: () => endless() && (G.stats.spyHarm || 0) >= 1, steps: [
+    { text: () => 'Trouble, my lord! That was no accident: a <b>Danish spy</b> is hiding among our villagers, pretending to be one of us.', next: true },
+    { text: () => `Watch for the clues: a spy <b>never takes a job</b>, keeps <b>slipping off alone</b>, and now and then you'll see the <b>glint of a hidden axe</b> ✦. ${touch() ? 'Tap' : 'Click'} him and choose <b>🕵 Accuse of spying</b>.`, next: true },
+    { text: () => 'But be careful: accuse an honest villager and the town gets upset (−8 popularity). Or hire a <b>Spymaster</b> (📈 Improve → 🛡 Leaders): his watchmen catch spies at the gate, and later he hunts them down himself.', hl: ['#improveBtn'], next: true, last: true } ] },
+  { id: 'spymaster', name: 'Your Spymaster', when: () => endless() && lead('spymaster').rank >= 1, steps: [
+    { text: () => 'Your <b>Spymaster</b> now watches the gate. Promote him: at <b>Informer</b> he tells you how many spies are hiding and marks troublemakers with 👁; at <b>Spy-catcher</b> he catches them himself; at the top his tree opens (Root them out, or Double agents that make raids smaller).', next: true, last: true } ] },
   { id: 'learning', name: 'Learning', when: () => endless() && (count('church') >= 1 || res('silver') > 3000), steps: [
     { text: () => 'Monks at a <b>Minster Church</b> (Town tab) turn silver into <b>📚 Learning</b>. Spend it in 📈 Improve → 📚 Learning on Alfred\'s real reforms: his law code, longships, stone burhs... Learning helps every burh, for ever.', next: true, last: true } ] },
   { id: 'crown', name: 'Passing the crown', when: () => endless() && K.n && reignDone(), steps: [

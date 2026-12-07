@@ -1,5 +1,5 @@
 // Mouse, keyboard and touch input.
-import { G, emit, bAt, orderMove, orderAttack, placeBuilding, canPlace, demolish, afford, isDefense, toast } from './game.js';
+import { G, emit, bAt, orderMove, orderAttack, placeBuilding, canPlace, demolish, afford, isDefense, toast, bCost } from './game.js';
 import { B, U } from './data.js';
 import { cam, view, toWorld, toScreen, clampCam, iso } from './render.js';
 
@@ -144,11 +144,11 @@ function setPlan(line, remove) {
     return;
   }
   const d = B[tool.type]; let budget = Infinity;
-  for (const [k, v] of Object.entries(d.cost)) budget = Math.min(budget, Math.floor(G.res[k] / v));
+  const cost = bCost(tool.type); for (const [k, v] of Object.entries(cost)) budget = Math.min(budget, Math.floor(G.res[k] / v));
   let spent = 0, why = '', short = false;
   const ok = line.map(([xx, yy]) => { const c = canPlace(tool.type, xx, yy); if (!c.ok && !why) why = c.why; if (c.ok && spent >= budget) short = true;
     const o = c.ok && spent < budget; if (o) spent++; return o; });
-  const costTxt = Object.entries(d.cost).map(([k, v]) => `${v} ${k}`).join(' + ');
+  const costTxt = Object.entries(cost).map(([k, v]) => `${v} ${k}`).join(' + ');
   if (short) why = `Not enough materials for the rest (each piece costs ${costTxt})`;
   view.ghost = { type: tool.type, line, okAt: (xx, yy) => ok[line.findIndex(([a, b]) => a === xx && b === yy)], spent, ok: spent > 0,
     blocked: line.length - spent, why: spent ? why : budget < 1 ? `Not enough materials (each piece costs ${costTxt})` : why || "Can't build there" };

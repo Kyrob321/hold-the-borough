@@ -236,6 +236,12 @@ function drawUnit(c, u, t) {
   draw(c, name, sx, sy, z, flip, alpha);
   if (u.hitT > 0) { c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.arc(sx, sy - 18 * z, 6 * z, 0, 7); c.fill(); }
   if (u.dead) return;
+  if (u.spy) { // Danish spy clues: a flash of a hidden axe, and the Spymaster's eye mark
+    if (u.spy.glint > G.time) { const k = (u.spy.glint - G.time) / 0.8, gx = sx + 7 * z, gy = sy - 20 * z, r = (3 + 5 * Math.sin(k * Math.PI)) * z;
+      c.strokeStyle = 'rgba(255,248,200,.95)'; c.lineWidth = 1.5 * z; c.beginPath(); c.moveTo(gx - r, gy); c.lineTo(gx + r, gy); c.moveTo(gx, gy - r); c.lineTo(gx, gy + r); c.stroke();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(gx, gy, 1.6 * z, 0, 7); c.fill(); }
+    if (u.spy.mark > G.time) { c.font = `${Math.round(15 * Math.max(0.8, z))}px system-ui`; c.textAlign = 'center'; c.fillText('👁', sx, sy - 50 * z); }
+  }
   if (u.carry) { c.fillStyle = RES_ICON[u.carry.res] || '#fff'; c.strokeStyle = '#3a2a1a'; c.lineWidth = 1;
     c.beginPath(); c.roundRect(sx - 5 * z, sy - 44 * z, 10 * z, 8 * z, 2 * z); c.fill(); c.stroke(); }
   if (u.hp < u.maxhp || sel) bar(c, sx, sy - 46 * z - (U[u.kind].hero ? 6 * z : 0), 20 * z, u.hp / u.maxhp, u.side ? '#d24a3a' : '#7bd15a');
