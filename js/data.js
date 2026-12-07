@@ -1,7 +1,8 @@
 // Hold the Borough: game data. Numbers marked "my pick" are balance guesses Kyle can change here.
 export const TW = 64, TH = 32;          // tile diamond at zoom 1 (CSS px)
 export const ZPX = 39.2;                // screen px per 1 unit of height at zoom 1
-export const MONTH_SECS = 30;           // real seconds per game month at 1x speed (my pick)
+export const MONTH_SECS = 30;
+export const GREAT_MONTHS = 2;         // game months of building per great-building stage (my pick)           // real seconds per game month at 1x speed (my pick)
 
 export const RES = [
   { id: 'wood', name: 'Wood', icon: 'i_wood' },
@@ -57,6 +58,27 @@ export const B = {
                 desc: 'Put archers on top: they see and shoot much further.' },
   stonetower: { name: 'Stone Tower', w: 2, h: 2, sprite: 'b_stonetower', hp: 1400, elev: 2.6, cost: { stone: 30 }, cat: 'walls', tower: true,
                 desc: 'A big tower. Troops on it shoot further and take less damage.' },
+  // Great buildings (Phase H): endless burhs only, one of each per burh, built in 3 stages (see GREAT in game.js). cost = stage 1. (my pick on all numbers)
+  minster:    { name: 'Great Minster', w: 4, h: 4, sprite: 'b_minster', hp: 3000, cat: 'great', job: 'build', great: true,
+                stages: [{ wood: 600, stone: 400, silver: 500 }, { stone: 1500, silver: 1500 }, { stone: 2500, wood: 800, silver: 3000 }],
+                cost: { wood: 600, stone: 400, silver: 500 },
+                desc: 'A great stone church with monks. When finished: +40 Learning a month for the kingdom, folk much happier (+4 a month), and wounded soldiers nearby heal fast.',
+                fact: 'Alfred had important Latin books put into English, and sent a copy of one to every bishop in his kingdom.' },
+  royalhall:  { name: 'Royal Hall', w: 5, h: 4, sprite: 'b_royalhall', hp: 2500, cat: 'great', job: 'build', great: true,
+                stages: [{ wood: 1200, silver: 800 }, { wood: 2000, stone: 400, silver: 2000 }, { wood: 1500, silver: 5000 }],
+                cost: { wood: 1200, silver: 800 },
+                desc: "A king's feasting hall. When finished: this burh's taxes and its tribute to the treasury go up by half, and King Alfred comes to feast every few months (happy folk, and your soldiers fight harder for a month).",
+                fact: 'Alfred and his household moved from royal estate to royal estate all year, eating the food each one had stored up.' },
+  meadhall:   { name: 'Mead Hall & Market', w: 4, h: 3, sprite: 'b_meadhall', hp: 1800, cat: 'great', job: 'build', great: true,
+                stages: [{ wood: 800, silver: 500 }, { wood: 1500, silver: 1200, ale: 150 }, { wood: 1000, silver: 3000 }],
+                cost: { wood: 800, silver: 500 },
+                desc: 'A busy hall where traders meet. When finished: every month it sells a share of your spare goods for silver at good prices (no Market needed), and each barrel of ale cheers twice as many folk.',
+                fact: "Alfred's burhs were market towns too. Many had a mint where silver pennies were struck." },
+  keep:       { name: 'Stone Keep', w: 3, h: 3, sprite: 'b_keep', hp: 8000, elev: 3.2, tower: true, cat: 'great', job: 'build', great: true,
+                stages: [{ stone: 800, wood: 300 }, { stone: 2000 }, { stone: 3000, silver: 1500 }],
+                cost: { stone: 800, wood: 300 },
+                desc: 'A huge stone stronghold. When finished: its own archers shoot any Dane in range, soldiers on it or beside it heal, and troops can stand on top (they shoot far and are hard to hit).',
+                fact: 'The Burghal Hidage, a list from about 914, says how many men each burh needed: four men for every pole (about 5 m) of wall.' },
   // scenario-only
   danetent:   { name: 'Danish Tent', w: 1, h: 1, sprite: 'b_danetent', hp: 150, fixed: true, dane: true, desc: 'Part of the Danish siege camp.' },
   jarlhall:   { name: "Jarl's Longhouse", w: 4, h: 3, sprite: 'b_hall', hp: 900, fixed: true, dane: true, desc: 'The Danish jarl\'s hall in the middle of his camp. Burn it and the camp is broken.' },
@@ -70,6 +92,7 @@ export const CATS = [
   { id: 'town', name: 'Town', icon: 'b_house' },
   { id: 'walls', name: 'Walls', icon: 'w_pal_10' },
   { id: 'army', name: 'Army', icon: 'b_muster' },
+  { id: 'great', name: 'Great', icon: 'b_minster' },
 ];
 
 // Units. hp, dmg per hit, cd = seconds between hits, range in tiles, speed tiles/sec. (my pick)

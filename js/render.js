@@ -1,5 +1,5 @@
 // Isometric renderer: terrain chunks + depth-sorted sprites + effects.
-import { G, bAt, isDefense } from './game.js';
+import { G, bAt, isDefense, greatProgress } from './game.js';
 import { B, U, TW, TH, ZPX } from './data.js';
 import { T } from './map.js';
 import { draw, has, A } from './assets.js';
@@ -180,6 +180,7 @@ function drawBuilding(c, b, t) {
   const d = B[b.type]; const z = cam.z;
   const [sx, sy] = toScreen(b.x + b.w / 2, b.y + b.h / 2);
   let name = d.sprite;
+  if (d.great && !b.done) name = d.sprite + '_s' + Math.min(2, b.gs); // foundations and scaffold, then half-built
   if (d.wall) name = (d.wall === 'pal' ? 'w_pal_' : 'w_stone_') + b.mask;
   if (d.gate) name = `g_${d.gate}_${b.axis || 'x'}`;
   const sel = view.selB === b.id;
@@ -192,6 +193,7 @@ function drawBuilding(c, b, t) {
     const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, (d.elev || 1.6) + 0.4);
     bar(c, hx, hy, 34 * z, b.hp / b.maxhp, b.dane ? '#d24a3a' : '#e8c34a');
   }
+  if (d.great && !b.done) { const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, 2.6); bar(c, hx, hy, 60 * z, greatProgress(b), '#d9a531'); }
   if (b.status && (sel || (t * 2 | 0) % 2 === 0) && (d.job)) {
     const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, 2.2);
     c.font = `${Math.round(11 * Math.max(0.8, z))}px system-ui`; c.textAlign = 'center';

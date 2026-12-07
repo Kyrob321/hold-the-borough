@@ -1,5 +1,5 @@
 // Hold the Borough: simulation (economy, peasants, troops, Danes, raids).
-import { B, U, RATIONS, TAXES, MONTH_SECS, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
+import { B, U, RATIONS, TAXES, MONTH_SECS, GREAT_MONTHS, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
 import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
 import { has as tech, renownMult, greatMult, reignGreed, addLearning, OFFICIALS } from './kingdom.js';
 import { lead, skill as gskill, drill, foldShireReeve, foldOfficial, nextCost, promote, rankName, rethinkCost, rethink } from './leaders.js';
@@ -28,7 +28,7 @@ export function newGame(opt) {
     buildings: [], bmap: new Map(), units: [], umap: new Map(), ships: [], shots: [], fx: [], nextId: 1,
     raid: { wave: 0, nextMonth: (opt.month ?? 2) + (opt.firstRaid ?? 4), state: 'calm', greed: 1, plan: null, survived: 0, gelt: 0 },
     sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
-    ruins: [], ring: null, ringOld: null, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false,
+    ruins: [], ring: null, ringOld: null, feastUntil: 0, nextFeast: 0, meadSold: 0, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false,
     stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
     lv: { ...(opt.lv || {}) }, off: {}, offCfg: { keep: 500, army: 20 }, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
   });
@@ -60,9 +60,13 @@ export function newGame(opt) {
 const idx = (x, y) => y * G.W + x;
 export const bAt = (x, y) => (x < 0 || y < 0 || x >= G.W || y >= G.H) ? null : G.bmap.get(G.map.struct[idx(x, y)]) || null;
 export const isDefense = (b) => !!(B[b.type].wall || B[b.type].gate || B[b.type].tower);
+// a great building (the Stone Keep) only works as a tower once it's finished
+const towerUp = (b) => !!B[b.type].tower && (!B[b.type].great || !!b.done);
 
 export function canPlace(type, x, y) {
   const d = B[type], m = G.map;
+  if (d.great) { if (G.mode !== 'endless') return { ok: false, why: 'Great buildings are for your endless burhs' };
+    if (G.buildings.some(b => b.type === type)) return { ok: false, why: `This burh already has a ${d.name} (one of each per burh)` }; }
   if (x < 0 || y < 0 || x + d.w > G.W || y + d.h > G.H) return { ok: false, why: 'Off the map' };
   let stone = 0;
   for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
@@ -104,8 +108,8 @@ const sk = (id) => kingdomOn() && gskill(id);
 export const lrank = (id) => kingdomOn() && (G.offCfg?.['on_' + id] ?? true) ? lead(id).rank : 0;
 // what a building costs after the leaders' discounts
 const TIMBER_DEF = ['palisade', 'woodgate', 'watchtower'], STONE_DEF = ['stonewall', 'stonegate', 'stonetower'];
-export function bCost(type) {
-  const base = B[type].cost || {}; if (!kingdomOn()) return base;
+export function bCost(type, base = B[type].cost || {}) {
+  if (!kingdomOn()) return base;
   let k = 1; if (lead('builder').rank >= 5) k *= 0.8; if (sk('thrift')) k *= 0.75;
   if (sk('cheaptimber') && TIMBER_DEF.includes(type)) k *= 0.5; if (sk('masons') && STONE_DEF.includes(type)) k *= 0.5;
   if (k === 1) return base; const o = {}; for (const [r, v] of Object.entries(base)) o[r] = Math.max(1, Math.ceil(v * k)); return o;
@@ -174,6 +178,7 @@ export function placeBuilding(type, x, y, free = false) {
     const k = idx(x + i, y + j); G.map.struct[k] = b.id; G.map.tree[k] = 0; if (d.needStone) G.map.rock[k] = 0;
     if (G.map.ter[k] === T.FOREST) G.map.ter[k] = T.GRASS;
   }
+  if (d.great) { b.gs = 1; b.gp = 0; b.auto = true; b.hp = b.maxhp = greatHp(b); }
   G.buildings.push(b); G.bmap.set(b.id, b);
   if (isDefense(b)) recomputeWalls(x - 1, y - 1, x + d.w, y + d.h);
   G.flowDirty = true; if (!free) G.stats.built++;
@@ -181,14 +186,49 @@ export function placeBuilding(type, x, y, free = false) {
   return { ok: true, b };
 }
 
+// ---------------------------------------------------------------- great buildings (Phase H): built in stages by a builder
+export const STAGES = 3;
+export const stageCost = (type, n) => bCost(type, B[type].stages[n - 1]);
+const greatHp = (b) => Math.round(B[b.type].hp * (b.done ? 1 : 0.15 + 0.2 * b.gs)); // stronger as it rises
+const greatSpeed = () => (lrank('builder') >= 3 ? 1.5 : 1) * (sk('quick') ? 1.25 : 1); // the Master Builder (Wright and up) hurries it along
+export const greatDone = (type) => G.buildings.some(b => b.type === type && b.done);
+export const greatProgress = (b) => b.done ? 1 : (b.gs - 1 + b.gp) / STAGES;
+export function payStage(b) { // start the next stage: the builders need the materials first
+  if (!b || b.done || b.gp < 1 || b.gs >= STAGES) return { ok: false, why: 'Nothing to pay for yet' };
+  const c = stageCost(b.type, b.gs + 1); if (!afford(c)) return { ok: false, why: 'Not enough ' + Object.keys(c).filter(k => G.res[k] < c[k]).join(' and ') };
+  pay(c); b.paid = { ...(b.paid || {}) }; for (const [k, v] of Object.entries(c)) b.paid[k] = (b.paid[k] || 0) + v;
+  b.gs++; b.gp = 0; b.status = null; const f = b.hp / b.maxhp; b.maxhp = greatHp(b); b.hp = Math.round(b.maxhp * f);
+  return { ok: true };
+}
+function finishGreat(b) {
+  b.done = true; b.gp = 1; b.status = null; b.maxhp = greatHp(b); b.hp = b.maxhp;
+  if (b.worker) { const w = G.umap.get(b.worker); if (w) jobless(w); b.worker = null; }
+  G.stats.great = (G.stats.great || 0) + 1;
+  toast(`🏛 The ${B[b.type].name} is finished! ${B[b.type].fact}`, 'gold', 10); emit('greatDone', b);
+}
+// every second: the keep's archers shoot, the minster and keep heal soldiers nearby
+function greatTick(dt) {
+  if (G.mode !== 'endless') return;
+  for (const b of G.buildings) { if (!b.done || !B[b.type].great) continue;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (b.type === 'keep' && (b.shotT = (b.shotT || 0) - dt) <= 0) { b.shotT = 1.2;
+      let best = null, bd = 9; for (const o of G.units) { if (o.dead || o.side !== 1 || o.fleeing) continue; const d = Math.hypot(o.x - cx, o.y - cy); if (d < bd) { bd = d; best = o; } }
+      if (best) { G.shots.push({ x: cx, y: cy, z: 3.6, tx: best.x, ty: best.y, tz: best.z + 0.4, t: 0, dur: 0.25 + bd * 0.09, target: best.id, att: null, dmg: 14, side: 0 }); emit('swing', { kind: 'archer' }); } }
+    if (b.type === 'keep' || b.type === 'minster') { const r = b.type === 'keep' ? 3 : 6;
+      for (const u of G.units) if (!u.dead && u.side === 0 && u.role === 'troop' && u.hp < u.maxhp && u.state !== 'fight' && Math.hypot(u.x - cx, u.y - cy) < r) u.hp = Math.min(u.maxhp, u.hp + u.maxhp * 0.03 * dt); }
+  }
+  if (G.feastUntil && G.time > G.feastUntil) { G.feastUntil = 0; toast('The feast is over and King Alfred rides on. "Lovely mead!"', 'event', 5); }
+}
+export const feasting = () => G.mode === 'endless' && G.feastUntil > G.time;
+
 export function removeBuilding(b, ruin = true) {
   if (!G.bmap.has(b.id)) return;
   for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) G.map.struct[idx(b.x + i, b.y + j)] = -1;
   G.buildings.splice(G.buildings.indexOf(b), 1); G.bmap.delete(b.id);
   if (b.worker) { const u = G.umap.get(b.worker); if (u) jobless(u); }
   for (const u of G.units) if (u.home === b.id) jobless(u);
-  if (ruin && !isDefense(b) && !b.dane && !B[b.type].fixed) { (G.ruins ||= []).push({ type: b.type, x: b.x, y: b.y }); if (G.ruins.length > 30) G.ruins.shift(); }
-  if (ruin && !isDefense(b) && b.type !== 'campfire') G.fx.push({ k: 'ruin', x: b.x + b.w / 2, y: b.y + b.h / 2, t: 0, ttl: 40, w: b.w, h: b.h });
+  if (ruin && (!isDefense(b) || B[b.type].great) && !b.dane && !B[b.type].fixed) { (G.ruins ||= []).push({ type: b.type, x: b.x, y: b.y }); if (G.ruins.length > 30) G.ruins.shift(); }
+  if (ruin && (!isDefense(b) || B[b.type].great) && b.type !== 'campfire') G.fx.push({ k: 'ruin', x: b.x + b.w / 2, y: b.y + b.h / 2, t: 0, ttl: 40, w: b.w, h: b.h });
   if (isDefense(b)) recomputeWalls(b.x - 1, b.y - 1, b.x + b.w, b.y + b.h);
   // units standing on a destroyed wall drop to the ground
   for (const u of G.units) if ((u.x | 0) >= b.x && (u.x | 0) < b.x + b.w && (u.y | 0) >= b.y && (u.y | 0) < b.y + b.h) u.zT = 0;
@@ -245,12 +285,12 @@ function costFolk(i) { // peasants: the ground and gates only
 function costSaxon(i) { // troops: also the wall-walk and towers (see edgeTroop for how they get up there)
   const m = G.map; if (m.ter[i] === T.WATER || m.rock[i]) return Infinity;
   const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return Infinity;
-    if (d.walk || d.wall || d.gate || d.tower) return 1; return Infinity; }
+    if (d.walk || d.wall || d.gate || towerUp(b)) return 1; return Infinity; }
   return groundCost(i);
 }
 // 0 = ground, 1 = wall-walk, 2 = gate or tower (stairs between the two)
 function lvl(i) { const s = G.map.struct[i]; if (s < 0) return 0; const b = G.bmap.get(s); if (!b || b.dane) return 0; const d = B[b.type];
-  return d.wall ? 1 : (d.gate || d.tower) ? 2 : 0; }
+  return d.wall ? 1 : (d.gate || towerUp(b)) ? 2 : 0; }
 const lvlOk = (a, b) => a === b || a === 2 || b === 2;
 function edgeTroop(a, b, first) {
   const la = lvl(a); if (first && la === 1) return true; // already up on a wall: can hop down either side
@@ -449,13 +489,13 @@ function monthTick() {
   }
   G.res.food = Math.max(0, G.res.food - pop * RATIONS[rIdx].eat);
   const tx = TAXES[G.tax]; let taxPop = tx.pop < 0 && sk('fairtax') ? Math.round(tx.pop / 2) : tx.pop;
-  const taxAmt = Math.round(pop * tx.rate * (tx.rate > 0 ? ladderMult(lvOf('homes')) * (techOn('penny') ? 2 : 1) * (kingdomOn() ? renownMult() : 1) : 1));
+  const taxAmt = Math.round(pop * tx.rate * (tx.rate > 0 ? (greatDone('royalhall') ? 1.5 : 1) * ladderMult(lvOf('homes')) * (techOn('penny') ? 2 : 1) * (kingdomOn() ? renownMult() : 1) : 1));
   if (taxAmt < 0 && G.res.silver < -taxAmt) { G.tax = 1; taxPop = TAXES[1].pop; toast("Out of silver for gifts! Taxes set to none.", 'warn'); }
   else G.res.silver += taxAmt;
   const ales = G.buildings.filter(b => b.type === 'alehouse').length;
   let aleBonus = 0;
   if (ales && pop) {
-    const served = Math.min(pop, ales * 15), needAle = Math.ceil(served / (sk('mead') ? 12 : 6));
+    const served = Math.min(pop, ales * 15), needAle = Math.ceil(served / ((sk('mead') ? 12 : 6) * (greatDone('meadhall') ? 2 : 1)));
     const got = Math.min(G.res.ale, needAle); G.res.ale -= got;
     aleBonus = Math.round(4 * (served / pop) * (needAle ? got / needAle : 0));
   }
@@ -470,6 +510,19 @@ function monthTick() {
       G.res.silver -= pay; G.learnMonth += m * pay / fee; } // short of silver: the monks copy what you can pay for
     if (G.learnMonth) { addLearning(G.learnMonth); emit('learned', G.learnMonth); }
   }
+  // great buildings (endless): the minster's monks, the mead hall's traders, the king's feasts
+  let minBonus = 0, feastPop = 0;
+  if (G.mode === 'endless') {
+    if (greatDone('minster')) { minBonus = 4; const l = 40 * greatMult() * (techOn('school') ? 2 : 1); addLearning(l); G.learnMonth += l; emit('learned', l); }
+    if (greatDone('meadhall')) { let got = 0; const keep = G.offCfg?.keep ?? 500;
+      for (const [k, [, sp]] of Object.entries(MARKET)) { if (['spears', 'bows', 'swords'].includes(k)) continue;
+        const floor = k === 'food' ? Math.max(keep, (pop + troops().length) * 8) : keep; const n = Math.floor(((G.res[k] || 0) - floor) * 0.25);
+        if (n > 0) { G.res[k] -= n; got += Math.floor(n * sp * 1.5); } }
+      G.res.silver += got; G.meadSold = got; }
+    if (greatDone('royalhall') && !G.feastUntil && G.month >= (G.nextFeast ||= G.month + 2)) {
+      G.nextFeast = G.month + 5 + ((Math.random() * 3) | 0); G.feastUntil = G.time + MONTH_SECS; feastPop = 6;
+      toast('👑 King Alfred comes to feast at the Royal Hall! Folk cheer (+6), and your soldiers fight 25% harder for a month.', 'gold', 9); }
+  }
   const lawBonus = (techOn('domboc') ? 2 : 0) + (techOn('pastoral') ? 1 : 0);
   const crowd = pop > housing() ? -2 : 0; const feast = sk('feast') ? 5 : 0;
   let ev = 0; let evText = null;
@@ -481,10 +534,10 @@ function monthTick() {
       toast(e.t, 'event', 7);
     }
   }
-  const delta = RATIONS[rIdx].pop + taxPop + aleBonus + churchBonus + crowd + ev + lawBonus + feast;
+  const delta = RATIONS[rIdx].pop + taxPop + aleBonus + churchBonus + crowd + ev + lawBonus + feast + minBonus + feastPop;
   G.popLog = [
     ['Bread: ' + RATIONS[rIdx].name, RATIONS[rIdx].pop], ['Tax: ' + tx.name, taxPop], ['Ale', aleBonus], ['Church', churchBonus],
-    ...(crowd ? [['Overcrowded', crowd]] : []), ...(ev ? [['Event', ev]] : []), ...(lawBonus ? [['Laws and learning', lawBonus]] : []),
+    ...(crowd ? [['Overcrowded', crowd]] : []), ...(ev ? [['Event', ev]] : []), ...(lawBonus ? [['Laws and learning', lawBonus]] : []), ...(minBonus ? [['Great Minster', minBonus]] : []), ...(feastPop ? [['Royal feast', feastPop]] : []),
   ];
   G.popDelta = delta;
   G.popularity = Math.max(0, Math.min(100, G.popularity + delta));
@@ -525,6 +578,7 @@ function sub(dt) {
   for (const u of G.units) unitStep(u, dt);
   for (const s of G.ships) shipStep(s, dt);
   shotsStep(dt);
+  greatTick(dt);
   fxStep(dt);
   // cleanup corpses
   for (let i = G.units.length - 1; i >= 0; i--) { const u = G.units[i]; if (u.dead && (u.deadT += dt) > 8) { G.units.splice(i, 1); G.umap.delete(u.id); } }
@@ -574,7 +628,7 @@ function population(dt) {
 
 function assignJobs() {
   for (const b of G.buildings) {
-    const d = B[b.type]; if (!d.job || b.dane) continue;
+    const d = B[b.type]; if (!d.job || b.dane || b.done) continue;
     if (b.worker) { const w = G.umap.get(b.worker); if (w && !w.dead) continue; b.worker = null; }
     const idle = G.units.filter(u => !u.dead && u.role === 'idle' && !u.leaving && !u.spy);
     if (!idle.length) return;
@@ -604,7 +658,7 @@ function face(u, dx, dy) { // world dir -> screen dir; 'se' = down-right, 'ne' =
 function elevAt(u) {
   const b = bAt(u.x | 0, u.y | 0); if (!b || b.dane) return 0; const d = B[b.type];
   if (d.gate && (u.role !== 'troop' || u.path.length)) return 0; // passing through the gateway
-  return (d.wall || d.gate || d.tower) ? d.elev : 0;
+  return (d.wall || d.gate || towerUp(b)) ? d.elev : 0;
 }
 function alfredNear(u) { return G.units.some(a => a.kind === 'alfred' && !a.dead && D(a, u) < 3.2); }
 
@@ -612,6 +666,7 @@ function hitUnit(att, tgt, dmg) {
   if (tgt.dead) return;
   let k = dmg;
   if (att.side === 0 && alfredNear(att)) k *= 1.25;
+  if (att.side === 0 && att.role === 'troop' && feasting()) k *= 1.25;
   if (att.side === 0 && att.role === 'troop') { k *= armsMult() * (kingdomOn() ? drill() : 1); // Arms and mail ladder, the general's drilling
     if (sk('fury')) k *= 1.25; if (sk('eyes') && U[att.kind].range > 1) k *= 1.3; }
   if (tgt.side === 0 && tgt.role === 'troop') { k /= armsMult() * (kingdomOn() ? drill() : 1); if (techOn('shield')) k *= 0.7; if (sk('line')) k *= 0.8; }
@@ -1169,6 +1224,8 @@ function peasantStep(u, dt) {
         j.tree = tr; j.s = 'toTree'; goTo(u, tr % G.W, (tr / G.W) | 0); return; }
       if (d.job === 'brew') { if (G.res.barley < 2) { b.status = 'Needs barley'; u.hidden = true; return; } G.res.barley -= 2; }
       if (d.job === 'smith') { const need = SMITH[b.prod]; if (!afford(need)) { b.status = 'Needs ' + costText(need); u.hidden = true; return; } pay(need); }
+      if (d.job === 'build') { if (b.done) return jobless(u);
+        if (b.gp >= 1 && !(b.auto && payStage(b).ok)) { b.status = `Stage ${b.gs + 1}: needs ${costText(stageCost(b.type, b.gs + 1))}`; setAnim(u, 'idle'); u.hidden = false; return; } }
       j.s = 'work'; u.hidden = !(d.job === 'farm' || d.job === 'quarry'); return;
     }
     case 'toTree': { j.s = 'chop'; j.t = 0; setAnim(u, 'attack'); face(u, 0.5, 0.5); return; }
@@ -1184,6 +1241,12 @@ function peasantStep(u, dt) {
         if (!u.path.length && Math.random() < dt * 0.6) u.path = [[b.x + 0.4 + Math.random() * (b.w - 0.8), b.y + 0.4 + Math.random() * (b.h - 0.8)]];
         else if (!u.path.length) { u.anim = 'attack'; if (u.at > 0.9) u.at = 0; }
       } else if (d.job === 'quarry') { u.anim = 'attack'; if (u.at > 0.9) u.at = 0; }
+      if (d.job === 'build') { // hammering away at the great building
+        u.hidden = false; u.anim = 'attack'; if (u.at > 0.9) u.at = 0; face(u, b.x + b.w / 2 - u.x, b.y + b.h / 2 - u.y);
+        b.gp = Math.min(1, b.gp + dt / (GREAT_MONTHS * MONTH_SECS) * greatSpeed());
+        if (b.gp >= 1) { if (b.gs >= B[b.type].stages.length) finishGreat(b); else { j.s = 'toWork'; toast(`Stage ${b.gs} of the ${B[b.type].name} is done!` + (b.auto ? '' : ' Tap it to pay for the next stage.'), 'good', 5); } }
+        return;
+      }
       if (j.t > dur) {
         const k = outMult(b.type);
         if (d.job === 'farm') u.carry = { res: d.out, n: (d.out === 'food' ? 8 : 6) * k };
@@ -1350,7 +1413,7 @@ export function snapshot() {
   return JSON.stringify({
     v: 1, opt: { ...G.opt, map: undefined, setup: undefined, scen: undefined },
     mode: G.mode, burh: G.burh, time: G.time, month: G.month, monthT: G.monthT, year: G.year,
-    alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault,
+    alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault, nextFeast: G.nextFeast,
     res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId, lv: G.lv, claim: G.claim, off: G.off, offCfg: G.offCfg,
     ter: Array.from(m.ter).join(''), tree: Array.from(m.tree).join(''), rock: Array.from(m.rock).join(''),
     buildings: G.buildings.map(b => ({ ...b, worker: null })),
@@ -1373,7 +1436,7 @@ export function restore(str) {
   G.lv = s.lv || {}; if (s.claim) G.claim = s.claim; G.off = s.off || {}; G.offCfg = s.offCfg || { keep: 500, army: 20 };
   // Danes aren't saved, so a raid in progress comes back as a warning: same raid, next month (no free re-roll)
   if (G.raid.state === 'active') { G.raid.state = 'warned'; G.raid.nextMonth = G.month + 1; }
-  if (s.smithDefault) G.smithDefault = s.smithDefault;
+  if (s.smithDefault) G.smithDefault = s.smithDefault; G.nextFeast = s.nextFeast || 0;
   for (const b of s.buildings) { const nb = { ...b, worker: null }; G.buildings.push(nb); G.bmap.set(nb.id, nb);
     for (let j = 0; j < nb.h; j++) for (let i = 0; i < nb.w; i++) m.struct[idx(nb.x + i, nb.y + j)] = nb.id; }
   for (const u of s.units) { const nu = spawnUnit(u.kind, u.x, u.y); G.umap.delete(nu.id); nu.id = u.id; G.umap.set(nu.id, nu); nu.hp = u.hp; nu.role = u.role;

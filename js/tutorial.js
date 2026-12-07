@@ -3,6 +3,7 @@ import { G, on, troops, afford } from './game.js';
 import { K, reignDone, reign } from './kingdom.js';
 import { GENERAL, BUILDER, WALLER, STEWARD, SPYMASTER, lead, nextCost, TOP } from './leaders.js';
 import { thumb } from './assets.js';
+import { B } from './data.js';
 import { h, $, openModal, closeModal } from './ui.js';
 import { sfx } from './audio.js';
 
@@ -16,7 +17,7 @@ export const PAGES = () => [
     touch() ? 'Drag with one finger to move the map. Pinch with two fingers to zoom.' : 'Drag the map, use W A S D or the arrow keys, and scroll the mouse wheel to zoom.',
     'Tap the little map in the corner to jump anywhere. The red dots are Danes!' ] },
   { t: 'Building', s: 'b_woodcutter', p: [
-    'The bar at the bottom has tabs: Work, Food, Town, Walls and Army. Pick a building card.',
+    'The bar at the bottom has tabs: Work, Food, Town, Walls and Army (and Great, in your endless burhs). Pick a building card.',
     touch() ? 'Tap the map to see where it goes (green = OK, red = no). Tap again or press ✓ to build.' : 'Move the mouse to aim, click to build. Esc stops building.',
     'Walls work differently: drag across the map to draw a whole line.', 'The ⛏ Remove button knocks buildings down and gives back half the cost.' ] },
   { t: 'Peasants and jobs', s: 'u_peasant_se_idle0', p: [
@@ -83,6 +84,14 @@ export const PAGES = () => [
     'Danish archers shoot over their wall, and the rest rush out when you come close. Kill the Danes and burn the jarl\'s longhouse in the middle to win.',
     'Win: loot for the treasury, and the camp becomes a new burh you can found. Going badly? ☰ Menu → Sound the retreat brings the survivors home. Wounded men come home still wounded, and heal there.',
     'Your War Leader helps on the attack too: idle men join in on whatever the army is breaking, and once the Danes are dead he sends them at the wall to break in. Shield Leader: wounded men heal between fights. Captain: stragglers rejoin the army. Thegn: badly wounded men fall back to your camp. Ealdorman: he hunts down the last Danes.' ] },
+  { t: 'Great buildings', s: 'b_minster', p: [
+    'Rich burhs can raise great buildings (Build → 🏛 Great tab, endless burhs only). Each burh can have one of each.',
+    'You pay for stage 1 and place it. A peasant becomes its builder: it rises in 3 stages, about 2 months each. Each new stage needs its materials first: tap the building to pay, or leave "pay by itself" ticked. A Master Builder of Wright rank or higher builds 50% faster, and his Quick hands skill adds another 25%.',
+    '⛪ Great Minster: +40 Learning a month for the kingdom, +4 popularity a month, and wounded soldiers nearby heal fast.',
+    '👑 Royal Hall: taxes and tribute to the treasury +50%. King Alfred comes to feast every few months: +6 popularity, and soldiers fight 25% harder for a month.',
+    '🍺 Mead Hall & Market: sells a quarter of your spare goods each month at 1.5× market price (keeps what the Steward\'s "keep" setting says), and ale cheers twice as many folk.',
+    '🏰 Stone Keep: its archers shoot any Dane within 9 tiles, soldiers on or beside it heal, and troops can stand on top.',
+    'Until it is finished it does nothing, and it is weaker. If the Danes burn it, you lose what you paid.' ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
@@ -211,6 +220,10 @@ export const LESSONS = [
     { text: () => 'But be careful: accuse an honest villager and the town gets upset (−8 popularity). Or hire a <b>Spymaster</b> (📈 Improve → 🛡 Leaders): his watchmen catch spies at the gate, and later he hunts them down himself.', hl: ['#improveBtn'], next: true, last: true } ] },
   { id: 'spymaster', name: 'Your Spymaster', when: () => endless() && lead('spymaster').rank >= 1, steps: [
     { text: () => 'Your <b>Spymaster</b> now watches the gate. Promote him: at <b>Informer</b> he tells you how many spies are hiding and marks troublemakers with 👁; at <b>Spy-catcher</b> he catches them himself; at the top his tree opens (Root them out, or Double agents that make raids smaller).', next: true, last: true } ] },
+  { id: 'great', name: 'Great buildings', when: () => endless() && !G.buildings.some(b => B[b.type].great) && (res('silver') >= 800 || res('wood') >= 1500 || res('stone') >= 800), steps: [
+    { text: () => 'My lord, the burh is rich! Time for something <b>great</b>. Open the <b>🏛 Great</b> tab in the build bar.', hl: ['.tab[data-cat=great]'], done: () => !!document.querySelector('.tab[data-cat=great].on'), onShow: () => tab('great') },
+    { text: () => 'A <b>Great Minster</b>, a <b>Royal Hall</b>, a <b>Mead Hall &amp; Market</b> or a <b>Stone Keep</b>. Tap a card to read what it does. You only pay for <b>stage 1</b> now.', hl: ['.card[data-b=minster]', '.card[data-b=royalhall]', '.card[data-b=meadhall]', '.card[data-b=keep]'], next: true },
+    { text: () => 'Great works take time: a peasant becomes the builder and it rises in <b>3 stages</b>. Each stage needs its materials, so keep the stores full. Tap it any time to see how it\'s going.', next: true, last: true } ] },
   { id: 'camps', name: 'Attacking Danish camps', when: () => endless() && troops().length >= 8 && K.n && reign().camps.some(c => !K.n.won[c.id]), steps: [
     { text: () => 'My lord, your army is getting strong! On the <b>burh map</b> (☰ Menu → Save &amp; quit → Endless), the red <b>⚔</b> marks are <b>Danish camps</b>. Tap one to see how strong it is, then gather soldiers from any of your burhs and march on it.', next: true },
     { text: () => 'Win, and the camp becomes a <b>new burh</b> you can found, with loot for the treasury. But the men you send really leave this burh, and the ones who fall are gone, so don\'t leave the walls empty.', next: true, last: true } ] },

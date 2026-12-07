@@ -1,5 +1,5 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank } from './game.js';
+import { G, on, emit, toast, afford, costText, payStage, stageCost, greatProgress, STAGES, feasting, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank } from './game.js';
 import { GENERAL, LEADERS, lead, rankName, nextCost, points, canLearn, learn as learnSkill, rethinkCost, TOP } from './leaders.js';
 import { K, save, accrue, tributeRate, takeTreasury, TECHS, OFFICIALS, has as techHas, buyTech, buyGreat, greatCost } from './kingdom.js';
 import { B, U, RES, CATS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND } from './data.js';
@@ -67,7 +67,7 @@ export function initUI() {
   on('removedLine', (n) => { if (n) { sfx('smash'); toast(`Knocked down ${n} wall piece${n > 1 ? 's' : ''} (half the cost back).`, 'info', 3); } buildCards(); });
   on('askDemolish', (b) => {
     if (B[b.type].fixed) { toast("You can't knock that down.", 'warn'); return; }
-    if (!isDefense(b) && pendingDemo !== b.id) { pendingDemo = b.id; view.selB = b.id; toast(`Tap the ${B[b.type].name} again to knock it down.`, 'warn', 3); return; }
+    if ((!isDefense(b) || B[b.type].great) && pendingDemo !== b.id) { pendingDemo = b.id; view.selB = b.id; toast(`Tap the ${B[b.type].name} again to knock it down.`, 'warn', 3); return; }
     pendingDemo = null; demolish(b); sfx('smash'); toast(`${B[b.type].name} knocked down (half the cost back).`, 'info', 3); refreshInfo();
   });
   on('recruit', () => sfx('recruit'));
@@ -83,14 +83,15 @@ function setSpeed(s) {
 export { setSpeed };
 
 function buildCards() {
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.cat === curCat));
+  if (curCat === 'great' && G.mode !== 'endless') curCat = 'industry';
+  document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('on', t.dataset.cat === curCat); if (t.dataset.cat === 'great') t.hidden = G.mode !== 'endless'; });
   const cards = $('cards'); cards.innerHTML = '';
   for (const [id, d] of Object.entries(B)) {
     if (d.cat !== curCat) continue;
     const spr = d.wall ? (d.wall === 'pal' ? 'w_pal_10' : 'w_stone_10') : d.gate ? `g_${d.gate}_x` : d.sprite;
     const c = h('button', { class: 'card' + (tool.kind === 'build' && tool.type === id ? ' on' : '') + (afford(bCost(id)) ? '' : ' cant'), 'data-b': id,
       onclick: () => { sfx('click'); if (tool.kind === 'build' && tool.type === id) setTool(null); else { setTool('build', id); showBuildInfo(id); } } },
-      thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, costText(bCost(id))));
+      thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, d.great && G.buildings.some(x => x.type === id) ? (G.buildings.some(x => x.type === id && x.done) ? '✓ Built' : '🔨 Being built') : (d.great ? 'Stage 1: ' : '') + costText(bCost(id))));
     cards.append(c);
   }
   if (curCat === 'army') {
@@ -242,7 +243,21 @@ function showBInfo(b) {
   }
   kids.push(h('div', { class: 'hp' }, h('i', { style: `width:${b.hp / b.maxhp * 100}%` })));
   kids.push(h('p', {}, d.desc));
-  if (d.job) {
+  if (d.great) { // built in stages: progress, the next stage's materials, pay button, auto-pay
+    if (b.done) kids.push(h('p', {}, h('b', {}, '🏛 Finished! '), b.type === 'meadhall' && G.meadSold ? `Last month it sold spare goods for ${fmt(G.meadSold)} silver.` : b.type === 'royalhall' && feasting() ? 'King Alfred is feasting here now!' : 'Its powers are working for this burh.'),
+      h('p', {}, h('small', {}, '📜 ' + d.fact)));
+    else {
+      const w = b.worker && G.umap.get(b.worker), waiting = b.gp >= 1;
+      kids.push(h('p', {}, h('b', {}, `Stage ${b.gs} of ${STAGES}`), waiting ? ' done, waiting for materials.' : ` · ${Math.floor(b.gp * 100)}% built`),
+        h('div', { class: 'hp build' }, h('i', { style: `width:${greatProgress(b) * 100}%` })),
+        h('p', {}, h('b', {}, 'Builder: '), w ? (waiting ? 'waiting' : 'hammering away') : 'waiting for an idle peasant (needs more people)'));
+      if (b.gs < STAGES) { const c = stageCost(b.type, b.gs + 1);
+        kids.push(h('p', {}, h('b', {}, `Stage ${b.gs + 1} needs: `), costText(c)),
+          h('div', { class: 'row' }, waiting ? h('button', { class: 'btn small gold', disabled: afford(c) ? null : '', onclick: () => { const r = payStage(b); if (!r.ok) { toast(r.why, 'warn', 3); sfx('deny'); } else { sfx('build'); toast(`Stage ${b.gs} of the ${d.name} begins!`, 'good', 3); } showBInfo(b); } }, `Pay for stage ${b.gs + 1}`) : null),
+          h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: b.auto ? '' : null, onchange: (e) => { b.auto = e.target.checked; sfx('click'); } }), ' Pay for each stage by itself when we can afford it')); }
+    }
+  }
+  if (d.job && !d.great) {
     const w = b.worker && G.umap.get(b.worker);
     kids.push(h('p', {}, h('b', {}, 'Worker: '), w ? 'on the job' : 'waiting for an idle peasant (needs more people)'));
     if (b.status) kids.push(h('p', {}, h('b', {}, '⚠ '), b.status));

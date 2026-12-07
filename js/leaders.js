@@ -55,7 +55,7 @@ export const BUILDER = {
   vetCost: vc(400000, (lv) => ({ wood: Math.round(60000 * Math.pow(2, lv)) })),
   tree: [
     { id: 'speed', name: 'Speed', icon: '⚡', desc: 'Grow the town fast.', nodes: [
-      { id: 'quick', name: 'Quick hands', desc: 'He checks on the town every 10 seconds, not once a month.' },
+      { id: 'quick', name: 'Quick hands', desc: 'He checks on the town every 10 seconds, not once a month, and great buildings go up 25% faster.' },
       { id: 'bighouse', name: 'Big houses', desc: 'Each house holds 4 more people.' },
       { id: 'fastfeet', name: 'Brisk workers', desc: 'Peasants walk 25% faster.' },
       { id: 'boom', name: 'Boom town', desc: 'New folk arrive twice as fast.' } ] },

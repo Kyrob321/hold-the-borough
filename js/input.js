@@ -63,7 +63,7 @@ function down(e) {
   if (tool.kind === 'build' && B[tool.type].drag) { const [wx, wy] = toWorld(p.x, p.y); startLine(wx, wy, false); updateWallLine(wx, wy); return; }
   if (tool.kind === 'demolish') { // drag across walls to plan knocking a stretch down
     const [wx, wy] = toWorld(p.x, p.y); const b = bAt(wx | 0, wy | 0);
-    if (b && isDefense(b) && !B[b.type].fixed) { startLine(wx, wy, true); updateWallLine(wx, wy); return; }
+    if (b && isDefense(b) && !B[b.type].fixed && !B[b.type].great) { startLine(wx, wy, true); updateWallLine(wx, wy); return; }
   }
   gesture = { k: 'maybe' };
   if (e.pointerType !== 'mouse') gesture.longT = setTimeout(() => { if (gesture && gesture.k === 'maybe') { gesture = { k: 'box' }; view.box = [p.sx, p.sy, p.x, p.y]; emit('haptic'); } }, 420);
@@ -139,7 +139,7 @@ function updateWallLine(wx, wy) {
 }
 function setPlan(line, remove) {
   if (remove) {
-    const ok = line.map(([xx, yy]) => { const b = bAt(xx, yy); return !!(b && isDefense(b) && !B[b.type].fixed); });
+    const ok = line.map(([xx, yy]) => { const b = bAt(xx, yy); return !!(b && isDefense(b) && !B[b.type].fixed && !B[b.type].great); });
     view.ghost = { remove: true, type: 'palisade', line, okAt: (xx, yy) => ok[line.findIndex(([a, b]) => a === xx && b === yy)], spent: ok.filter(Boolean).length, ok: ok.some(Boolean) };
     return;
   }
@@ -160,7 +160,7 @@ function commitPlan() {
   setPlan(g.line, g.remove); // re-check: things may have changed since it was drawn
   let n = 0, why = '';
   if (g.remove) {
-    for (const [x, y] of g.line) { const b = bAt(x, y); if (b && isDefense(b) && !B[b.type].fixed && demolish(b)) n++; }
+    for (const [x, y] of g.line) { const b = bAt(x, y); if (b && isDefense(b) && !B[b.type].fixed && !B[b.type].great && demolish(b)) n++; }
     view.ghost = null; emit('ghost', null); emit('removedLine', n); return;
   }
   for (const [x, y] of g.line) { if (!view.ghost.okAt(x, y)) continue; const r = placeBuilding(tool.type, x, y); if (r.ok) n++; else why = r.why; }

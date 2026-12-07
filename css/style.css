@@ -87,7 +87,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #info h3 { margin: 0 0 4px; font-family: 'Pirata One', serif; font-size: 22px; font-weight: 400; color: var(--wood); display: flex; align-items: center; gap: 8px; }
 #info p { margin: 4px 0; font-size: 14px; line-height: 1.3; }
 #info .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-#info .hp { height: 6px; background: rgba(0,0,0,.2); border-radius: 3px; overflow: hidden; } #info .hp i { display: block; height: 100%; background: var(--green); }
+#info .hp { height: 6px; background: rgba(0,0,0,.2); border-radius: 3px; overflow: hidden; } #info .hp i { display: block; height: 100%; background: var(--green); } #info .hp.build { height: 10px; margin: 4px 0; } #info .hp.build i { background: #d9a531; }
 #info.hint { pointer-events: none; opacity: .93; } #info.hint .close { pointer-events: auto; }
 #info .close { position: absolute; right: 6px; top: 4px; font-size: 18px; padding: 4px 8px; }
 .rbtn { display: flex; align-items: center; gap: 6px; text-align: left; }
