@@ -1,8 +1,8 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, payStage, stageCost, greatProgress, STAGES, feasting, startUpgrade, hireMaster, crewOf, delivered, working, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank, fameParts } from './game.js';
+import { G, on, emit, toast, afford, raiseElite, canRaise, setShieldWall, upkeep, costText, payStage, stageCost, greatProgress, STAGES, feasting, startUpgrade, hireMaster, crewOf, delivered, working, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank, fameParts } from './game.js';
 import { GENERAL, LEADERS, lead, rankName, nextCost, points, canLearn, learn as learnSkill, rethinkCost, TOP } from './leaders.js';
 import { K, save, accrue, tributeRate, takeTreasury, TECHS, OFFICIALS, has as techHas, buyTech, buyGreat, greatCost } from './kingdom.js';
-import { B, U, RES, CATS, CREW, MASTERS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND, FAME, HOUSE_LV } from './data.js';
+import { B, U, RES, CATS, CREW, MASTERS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND, FAME, HOUSE_LV, RANKS, rankOf, RAISE } from './data.js';
 import { thumb, has } from './assets.js';
 import { view, cam, centerOn, clampCam, drawMinimap, minimapToWorld, toScreen } from './render.js';
 import { setTool, tool, place, cancelPlan } from './input.js';
@@ -222,14 +222,28 @@ function showSelInfo() {
   const chip = (kind, label, n) => h('button', { class: 'chip' + ((kind ? only === kind && counts[kind] === n : us.length === troops().length) ? ' on' : ''),
     title: kind ? `Select every ${U[kind].name}` : 'Select the whole army', onclick: () => { selectKind(kind); sfx('click'); } },
     kind ? thumb(`u_${kind}_se_idle0`, 22, 0) : null, `${label} ${n}`);
-  const kinds = ['spearman', 'archer', 'thegn', 'alfred'].filter(k => army[k]);
+  const kinds = ['spearman', 'archer', 'thegn', 'hearth', 'rider', 'alfred', 'odda', 'aethelred', 'aethelflaed'].filter(k => army[k]);
+  const one = us.length === 1 ? us[0] : null, r = one ? rankOf(one) : 0, nextR = RANKS[r + 1];
+  const rankLine = one && one.role === 'troop' && !U[one.kind].hero && !U[one.kind].ram ? (one.levy ? h('p', {}, h('i', {}, "A peasant Æthelred called up for this raid. He goes back to work when it's over.")) :
+    h('p', {}, h('b', {}, `${RANKS[r].icon} ${RANKS[r].name}`), ` · ${one.xp || 0} experience` + (nextR ? ` (${nextR.name} at ${nextR.xp})` : '') + (r ? ` · +${Math.round(r * 8)}% damage and health` : ''),
+      h('br'), h('small', {}, 'Soldiers learn by fighting: +3 for each Dane they fell, +2 for each raid they live through.'))) : null;
+  const raiseBtns = one ? Object.entries(RAISE).filter(([to, x]) => x.from.includes(one.kind) && G.mode === 'endless').map(([to, x]) =>
+    h('button', { class: 'btn small gold', disabled: canRaise(one, to) && afford(x.cost) ? null : '', title: U[to].desc, onclick: () => { const res = raiseElite(one, to); if (!res.ok) { toast(res.why, 'warn', 4); sfx('deny'); } else { sfx('victory'); toast(`${U[to].name}! ${U[to].desc}`, 'gold', 8); } showSelInfo(); } },
+      `${to === 'rider' ? '🐎' : '🪓'} Raise to ${U[to].name} (${costText(x.cost)})`)) : [];
+  const walls = us.filter(u => U[u.kind].wall), wallOn = walls.length && walls.every(u => u.wall);
+  const wallBtn = walls.length ? h('button', { class: 'btn small' + (wallOn ? ' gold' : ''), title: 'Shields locked together: slower, hit a little softer, but take far less damage (half with two shield-mates close by).',
+    onclick: () => { setShieldWall(walls.map(u => u.id), !wallOn); sfx('click'); showSelInfo(); } }, wallOn ? '🛡 Break the shield wall' : '🛡 Shield wall') : null;
+  const up = G.mode === 'endless' ? upkeep() : 0;
   panel(h('h3', {}, us.length === 1 ? U[us[0].kind].name : `${us.length} troops`),
     h('div', { class: 'hp' }, h('i', { style: `width:${hp * 100}%` })),
     h('p', {}, Object.entries(counts).map(([k, n]) => `${n} × ${U[k].name}`).join(', ')),
     kinds.length > 1 ? h('div', { class: 'chips' }, chip(null, 'All', troops().length), ...kinds.map(k => chip(k, U[k].plural, army[k]))) : null,
-    us.length === 1 && U[us[0].kind].desc ? h('p', {}, h('i', {}, U[us[0].kind].desc)) : null,
+    us.length === 1 && U[us[0].kind].desc ? h('p', {}, h('i', {}, U[us[0].kind].desc)) : null, rankLine,
+    raiseBtns.length ? h('div', { class: 'row' }, ...raiseBtns) : null,
+    raiseBtns.length && r < RANKS.length - 1 ? h('p', {}, h('small', {}, `Once he is ${RANKS[RANKS.length - 1].name} (${RANKS[RANKS.length - 1].xp} experience) you can raise him to an elite.`)) : null,
+    up ? h('p', {}, h('small', {}, `💰 Your elites cost ${up} silver a month.` + (G.upkeepLate ? ' ⚠ They were not paid last month! One leaves if they are not paid again.' : ''))) : null,
     h('p', {}, h('b', {}, 'Tap the ground '), 'to march there. ', h('b', {}, 'Tap a Dane '), 'to attack. ', ...(G.mode === 'conquest' ? [h('b', {}, 'Tap a Danish gate, wall or tent '), 'to break it (archers shoot fire arrows).'] : [h('b', {}, 'Tap a wall, gate or tower '), 'to man it (they climb up at a gate or tower).'])),
-    h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { orderStop(G.sel); sfx('click'); } }, 'Hold here'),
+    h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { orderStop(G.sel); sfx('click'); } }, 'Hold here'), wallBtn,
       h('button', { class: 'btn small ghost', onclick: () => { G.sel.clear(); emit('select'); } }, 'Deselect')));
 }
 export function selectKind(kind) {

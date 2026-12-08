@@ -146,6 +146,18 @@ export const CATS = [
 ];
 
 // Units. hp, dmg per hit, cd = seconds between hits, range in tiles, speed tiles/sec. (my pick)
+// veterans: soldiers earn experience (a Dane felled +3, a raid lived through +2) and get a little better at each rank
+export const RANKS = [{ xp: 0, name: 'Recruit', icon: '' }, { xp: 5, name: 'Seasoned', icon: '▲' }, { xp: 15, name: 'Veteran', icon: '▲▲' }, { xp: 30, name: 'Hardened', icon: '▲▲▲' }];
+export const RANK_BONUS = 0.08; // +8% damage and health for each rank
+export const rankOf = (u) => { let r = 0; RANKS.forEach((k, i) => { if ((u.xp || 0) >= k.xp) r = i; }); return r; };
+// a Hardened soldier can be raised to an elite (endless)
+export const RAISE = {
+  hearth: { from: ['spearman', 'thegn'], cost: { silver: 300, swords: 1 } },
+  rider:  { from: ['thegn'], cost: { silver: 250 } },
+};
+export const HEROES = [{ id: 'odda', raids: 2 }, { id: 'aethelred', raids: 4 }, { id: 'aethelflaed', raids: 6 }];
+export const HERO_BACK = 90; // seconds a fallen hero needs to get better
+export const LEVY_MAX = 6;
 export const U = {
   peasant:   { name: 'Peasant', side: 0, hp: 25, dmg: 2, cd: 1.2, range: 1, speed: 1.6, sprite: 'peasant' },
   peasant2:  { name: 'Peasant', side: 0, hp: 25, dmg: 2, cd: 1.2, range: 1, speed: 1.6, sprite: 'peasant2' },
@@ -153,14 +165,26 @@ export const U = {
   monk:      { name: 'Monk', side: 0, hp: 25, dmg: 0, cd: 1, range: 1, speed: 0.9, sprite: 'monk', desc: 'A monk of the Great Minster, off to copy books or ring the bell.' },
   mason:     { name: 'Master craftsman', side: 0, hp: 25, dmg: 0, cd: 1, range: 1, speed: 1.2, sprite: 'mason', desc: 'A master craftsman you hired. He works as fast as three men, and the building will be master-built.' },
   trader:    { name: 'Trader', side: 0, hp: 25, dmg: 0, cd: 1, range: 1, speed: 1.0, sprite: 'peasant2', desc: 'A trader selling at the Mead Hall\'s stalls.' },
-  spearman:  { name: 'Fyrd Spearman', plural: 'Spearmen', side: 0, hp: 70, dmg: 8, cd: 1.0, range: 1, speed: 1.5, sprite: 'spearman',
+  spearman:  { name: 'Fyrd Spearman', plural: 'Spearmen', side: 0, hp: 70, dmg: 8, cd: 1.0, range: 1, speed: 1.5, sprite: 'spearman', wall: true,
                cost: { spears: 1 }, desc: 'Cheap and sturdy. Every free man owed service in the fyrd.' },
   archer:    { name: 'Archer', plural: 'Archers', side: 0, hp: 40, dmg: 6, cd: 1.4, range: 6, speed: 1.6, sprite: 'archer',
                cost: { bows: 1, silver: 2 }, desc: 'Shoots from range. Best on walls and towers.' },
-  thegn:     { name: 'Thegn', plural: 'Thegns', side: 0, hp: 140, dmg: 15, cd: 1.0, range: 1, speed: 1.35, sprite: 'thegn',
+  thegn:     { name: 'Thegn', plural: 'Thegns', side: 0, hp: 140, dmg: 15, cd: 1.0, range: 1, speed: 1.35, sprite: 'thegn', wall: true,
                cost: { swords: 1, silver: 10 }, desc: "A king's warrior in mail. Tough and deadly." },
   alfred:    { name: 'King Alfred', plural: 'Alfred', side: 0, hp: 260, dmg: 18, cd: 0.9, range: 1, speed: 1.5, sprite: 'alfred', hero: true,
                desc: 'Troops near Alfred hit 25% harder. If he falls he is back after a nap (in endless mode).' },
+  // elites (endless): raised from Hardened veterans, paid a little silver every month
+  hearth:    { name: 'Hearth-guard', plural: 'Hearth-guard', side: 0, hp: 260, dmg: 18, cd: 1.0, range: 1, speed: 1.3, sprite: 'hearth', elite: true, upkeep: 3, armour: 0.75, wall: true,
+               desc: "The king's own household warriors, with a great Dane axe and a big shield. Very hard to kill. Costs 3 silver a month." },
+  rider:     { name: 'Mounted Thegn', plural: 'Mounted Thegns', side: 0, hp: 170, dmg: 17, cd: 0.9, range: 1, speed: 1.35, ride: 2.2, sprite: 'rider', fightSprite: 'thegn', elite: true, upkeep: 4,
+               desc: 'A thegn with a horse. He rides fast to wherever the fight is, then gets down to fight on foot. Costs 4 silver a month.' },
+  // named heroes (endless): they join as your burh survives raids, and come back if they fall
+  odda:      { name: 'Odda of Devon', plural: 'Odda', side: 0, hp: 230, dmg: 16, cd: 0.95, range: 1, speed: 1.45, sprite: 'odda', hero: true, named: true, power: 'Troops near him hit 20% harder and slowly heal.',
+               desc: 'Ealdorman of Devon. In 878 he beat a Danish army at Cynuit and took their raven banner. Troops near him hit 20% harder and slowly heal.' },
+  aethelred: { name: 'Æthelred of Mercia', plural: 'Æthelred', side: 0, hp: 220, dmg: 15, cd: 0.95, range: 1, speed: 1.45, sprite: 'aethelred', hero: true, named: true, power: 'In a raid he calls idle peasants near him to grab a spear and fight.',
+               desc: "Lord of the Mercians and Alfred's son-in-law. In a raid he calls idle peasants near him to grab a spear and fight (up to 6). They go back to work afterwards." },
+  aethelflaed: { name: 'Æthelflæd', plural: 'Æthelflæd', side: 0, hp: 210, dmg: 14, cd: 0.95, range: 1, speed: 1.5, sprite: 'aethelflaed', hero: true, named: true, power: 'Walls, gates and towers near her repair themselves, even in a fight.',
+               desc: "Alfred's eldest daughter, later the Lady of the Mercians, who built a ring of burhs. Walls, gates and towers near her repair themselves, even in a fight." },
   raider:    { name: 'Danish Raider', side: 1, hp: 55, dmg: 8, cd: 1.0, range: 1, speed: 1.45, sprite: 'raider', power: 1 },
   danearcher:{ name: 'Shieldmaiden Archer', side: 1, hp: 34, dmg: 5, cd: 1.5, range: 5, speed: 1.5, sprite: 'danearcher', power: 1.2 },
   berserker: { name: 'Berserker', side: 1, hp: 100, dmg: 14, cd: 0.8, range: 1, speed: 1.9, sprite: 'berserker', power: 2.2 },

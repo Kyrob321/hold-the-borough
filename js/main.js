@@ -14,7 +14,7 @@ import { armySources, takeArmy, finishConquest, returnLostMarch, noteAlive, conq
 import { U } from './data.js';
 import { campPower, campLoot } from './kingdom.js';
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 
@@ -143,7 +143,7 @@ function musterScreen(c, src, back) {
   const draw = () => {
     const s = src.find(x => x.id === from); if (!picks) { picks = { ...s.a.n }; ram = false; }
     const total = Object.values(picks).reduce((a, b) => a + b, 0), danes = Math.round(campPower(c));
-    const power = (picks.spearman || 0) * 1.2 + (picks.archer || 0) + (picks.thegn || 0) * 2.5 + (ram ? 2 : 0); // rough: tested with the dev harness (H.conquest)
+    const power = (picks.spearman || 0) * 1.2 + (picks.archer || 0) + (picks.thegn || 0) * 2.5 + (picks.hearth || 0) * 4.5 + (picks.rider || 0) * 3.2 + (ram ? 2 : 0); // rough: tested with the dev harness (H.conquest)
     const odds = power >= danes * 1.5 ? ['Good odds', 'good'] : power >= danes * 0.95 ? ['Close fight: expect to lose men', 'warn'] : ['Risky! You will probably lose', 'bad'];
     const set = (k, v) => { picks[k] = Math.max(0, Math.min(s.a.n[k], v)); sfx('click'); draw(); };
     const row = (k) => h('div', { class: 'pick' }, h('span', {}, U[k].plural),
@@ -309,6 +309,7 @@ function wireEvents() {
   on('greatDone', () => { sfx('victory'); sfx('cheer'); });
   on('fame', (lv) => { sfx('victory'); if (lv >= 5 && G.mode === 'endless') { const n = net(); const rec = n.held[G.burh] ||= { raids: 0 }; if (!rec.legend) { rec.legend = 1; save(); } } });
   on('gift', () => sfx('coins'));
+  on('hero', () => sfx('victory')); on('rank', (u) => { if (u.rank === 3) sfx('coins'); });
   on('deliver', () => sfx('deliver'));
   on('removed', (b) => { if (b.hp <= 0) { cam.shake = 0.6; sfx('smash'); } invalidateTerrain(); });
   on('terrain', () => invalidateTerrain());

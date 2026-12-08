@@ -7,7 +7,7 @@ import { U } from './data.js';
 import { K, store, save, fresh, burhById, campPower, campLoot } from './kingdom.js';
 
 export const RAM_COST = { wood: 80, silver: 40 };
-const KINDS = ['spearman', 'archer', 'thegn'];
+const KINDS = ['spearman', 'archer', 'thegn', 'hearth', 'rider'];
 const readSave = (id) => { const raw = store.get('htb-save-' + id, null); if (!raw) return null; try { return JSON.parse(raw); } catch (e) { return null; } };
 const writeSave = (id, s) => store.set('htb-save-' + id, JSON.stringify(s));
 
@@ -30,7 +30,7 @@ export function takeArmy(campId, fromId, picks, ram) {
   for (const k of KINDS) {
     const want = picks[k] || 0; if (!want) continue;
     const mine = s.units.filter(u => u.role === 'troop' && u.kind === k).sort((a, b) => b.hp - a.hp).slice(0, want); // the fittest go
-    for (const u of mine) { taken.push({ kind: u.kind, hp: u.hp }); s.units.splice(s.units.indexOf(u), 1); }
+    for (const u of mine) { taken.push({ kind: u.kind, hp: u.hp, xp: u.xp || 0 }); s.units.splice(s.units.indexOf(u), 1); }
   }
   if (!taken.length) return { ok: false, why: 'Pick at least one soldier.' };
   if (ram) { if ((s.res.wood || 0) < RAM_COST.wood || (s.res.silver || 0) < RAM_COST.silver) return { ok: false, why: 'Not enough wood and silver there for a ram.' };
@@ -47,10 +47,10 @@ function sendHome(fromId, list) {
   if (!list.length) return 0; const s = readSave(fromId); if (!s) return 0;
   const ms = s.buildings.find(b => b.type === 'muster'), hall = s.buildings.find(b => b.type === 'hall');
   const at = ms ? [ms.x + 1, ms.y + 1] : hall ? [hall.x + 1, hall.y + hall.h + 1] : [s.opt.W / 2, s.opt.H / 2];
-  list.forEach((u, i) => s.units.push({ id: s.nextId++, kind: u.kind, x: at[0] + (i % 3) * 0.5, y: at[1] + Math.floor(i / 3) % 3 * 0.5, hp: Math.max(1, Math.min(U[u.kind].hp, Math.round(u.hp ?? U[u.kind].hp))), role: 'troop' }));
+  list.forEach((u, i) => s.units.push({ id: s.nextId++, kind: u.kind, x: at[0] + (i % 3) * 0.5, y: at[1] + Math.floor(i / 3) % 3 * 0.5, hp: Math.max(1, Math.round(u.hp ?? U[u.kind].hp)), role: 'troop', xp: u.xp || undefined }));
   return writeSave(fromId, s) === false ? -1 : list.length;
 }
-const alive = () => troops().filter(u => !U[u.kind].ram && KINDS.includes(u.kind)).map(u => ({ kind: u.kind, hp: u.hp }));
+const alive = () => troops().filter(u => !U[u.kind].ram && KINDS.includes(u.kind)).map(u => ({ kind: u.kind, hp: u.hp, xp: u.xp || 0 }));
 // keep the list of the living up to date, so closing the game mid-battle doesn't bring the dead back
 // (re-read the kingdom first, and only write if this battle's march is still the one out: another tab may have moved on)
 const mine = (n) => n.march && G.war && n.march.id === G.war.march;
@@ -122,7 +122,7 @@ export function conquestGame(camp, march) {
         if (k === 'jarl') { u.hp = u.maxhp = Math.round(u.maxhp * (0.7 + 0.3 * camp.str)); }
       }
       // your army arrives at the south edge
-      march.units.forEach((m, i) => { const u = spawnUnit(m.kind, home[0] - 2.5 + (i % 6), home[1] - 1 + Math.floor(i / 6) * 0.8); u.hp = Math.max(1, Math.min(u.maxhp, m.hp)); u.guard = [u.x, u.y]; });
+      march.units.forEach((m, i) => { const u = spawnUnit(m.kind, home[0] - 2.5 + (i % 6), home[1] - 1 + Math.floor(i / 6) * 0.8, { xp: m.xp || 0 }); u.hp = Math.max(1, Math.min(u.maxhp, m.hp)); u.guard = [u.x, u.y]; });
       if (march.ram) { const u = spawnUnit('sram', home[0] + 0.5, home[1] + 2.5); u.guard = [u.x, u.y]; }
       g.war = { march: march.id, camp, home: [home[0] + 0.5, home[1] + 0.5], center: [cx + 0.5, cy + 0.5], r, start: list.length, alert: false, broke: false };
     },

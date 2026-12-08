@@ -3,7 +3,7 @@ import { G, on, troops, afford } from './game.js';
 import { K, reignDone, reign } from './kingdom.js';
 import { GENERAL, BUILDER, WALLER, STEWARD, SPYMASTER, lead, nextCost, TOP } from './leaders.js';
 import { thumb } from './assets.js';
-import { B } from './data.js';
+import { B, U } from './data.js';
 import { h, $, openModal, closeModal } from './ui.js';
 import { sfx } from './audio.js';
 
@@ -105,6 +105,21 @@ export const PAGES = () => [
     'Fame levels and their rewards: 40 Known in the shire (newcomers come 25% faster), 120 Talk of Wessex (pilgrims pay 1 silver a month for every 10 fame), 250 A famous burh (Market and Mead Hall sell for 20% more), 450 Jewel of Wessex (King Alfred sends gifts), 750 A legend (+5 Renown when the crown passes).',
     "Houses grow finer by themselves: when folk are happy (60+), a House becomes a Family House (room for 10), sooner beside a path or a decoration. A Thegn's House (room for 12) needs 70+ happiness, fame 120, paving right outside and a decoration within 5 tiles. If folk get miserable (under 35), houses fall into disrepair.",
     'At the end of every month evening falls for a little while, and torches, braziers, the Hall and done-up houses glow.' ] },
+  { t: 'Veterans and elites', s: 'u_hearth_se_idle0', p: [
+    'Soldiers learn by fighting. Each one earns experience: +3 for every Dane he fells, +2 for every raid he lives through. Ranks: Recruit, ▲ Seasoned (5), ▲▲ Veteran (15) and ▲▲▲ Hardened (30). Each rank adds 8% damage and health. The chevrons over his head show his rank.',
+    'In your own burhs (endless), a Hardened soldier can be raised to an elite. Select him and tap the gold button.',
+    '🪓 Hearth-guard (a Hardened spearman or thegn, 300 silver and a sword): the king\'s own household warriors, with a great Dane axe and a big shield. Lots of health, and they take a quarter less damage. 3 silver a month.',
+    '🐎 Mounted Thegn (a Hardened thegn, 250 silver): rides more than twice as fast to wherever the fight is, then gets down to fight on foot. 4 silver a month. Anglo-Saxons really did ride to battle and fight on foot!',
+    'Elites must be paid every month. If you can\'t pay, you get one warning; if they go unpaid again, one of them goes home. Soldiers keep their experience when they march on a Danish camp.' ] },
+  { t: 'Shield wall', s: 'u_spearman_se_idle0', p: [
+    'Select spearmen, thegns or hearth-guard and tap 🛡 Shield wall. They lock shields: they walk slower (60% speed) and hit a little softer, but they take much less damage.',
+    'Alone, a man in shield wall takes 20% less damage. With two or more shield-mates right beside him, he takes half damage! Stand them shoulder to shoulder in a gateway and let the Danes break on them.',
+    'A blue ring of shields at their feet shows who is in the wall. Tap 🛡 Break the shield wall to march at full speed again.' ] },
+  { t: 'Heroes', s: 'u_odda_se_idle0', p: [
+    'In endless burhs, real heroes of the time hear of your burh and come to fight for it as it survives raids. Each joins once, and if one falls they are carried off and come back after a minute and a half.',
+    '★ Odda of Devon (after 2 raids): troops near him hit 20% harder and slowly heal. In 878 he beat a Danish army at Cynuit and captured their raven banner.',
+    "★ Æthelred of Mercia (after 4 raids): in a raid, he calls idle peasants near him to grab a spear and fight, up to 6 at a time. They go back to work when the raid is over. He was Alfred's son-in-law and Lord of the Mercians.",
+    "★ Æthelflæd (after 6 raids): walls, gates and towers near her repair themselves, even in the middle of a fight. Alfred's eldest daughter, she later ruled Mercia herself and built a whole ring of burhs." ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
@@ -248,6 +263,15 @@ export const LESSONS = [
     { text: () => 'Tap the <b>⭐</b> at the top to see your fame and its rewards: faster newcomers, pilgrims who pay, better prices, gifts from the King. And happy folk do up their <b>houses</b> by themselves, especially beside paving and decorations.', hl: ['#fameBtn'], next: true, last: true } ] },
   { id: 'houses', name: 'Finer houses', when: () => endless() && (G.stats.houseUp || 0) >= 1, steps: [
     { text: () => "A family has done up their home! Tap a house to see its level. Family Houses hold 10 people, and a <b>Thegn's House</b> holds 12 and adds fame. Thegns' houses need paving right outside, a decoration nearby, ⭐ 120 fame and very happy folk.", next: true, last: true } ] },
+  { id: 'veterans', name: 'Veterans', when: () => troops().some(u => (u.rank || 0) >= 1), steps: [
+    { text: () => 'Look, my lord: one of your soldiers has a <b>▲</b> over his head! Soldiers earn <b>experience</b> by fighting (+3 for each Dane, +2 for each raid survived) and get a little stronger at each rank: Seasoned, Veteran, Hardened. Tap him to see.', next: true, last: true } ] },
+  { id: 'elites', name: 'Raising elites', when: () => endless() && troops().some(u => (u.rank || 0) >= 3 && ['spearman', 'thegn'].includes(u.kind)), steps: [
+    { text: () => 'A soldier is <b>▲▲▲ Hardened</b>! Select him and you can raise him to an elite: a <b>🪓 Hearth-guard</b> with a great Dane axe (very hard to kill), or, if he is a thegn, a <b>🐎 Mounted Thegn</b> who rides fast to the fight.', next: true },
+    { text: () => 'Elites are paid <b>a little silver every month</b> (3 or 4 each). Keep some silver in the chest: if they go unpaid two months running, one goes home!', next: true, last: true } ] },
+  { id: 'shieldwall', name: 'Shield wall', when: () => endless() && G.raid.survived >= 1 && troops().filter(u => U[u.kind].wall).length >= 4 && G.raid.state !== 'active', steps: [
+    { text: () => 'A trick every Saxon knows: the <b>🛡 shield wall</b>. Select spearmen or thegns and tap the Shield wall button. They move slowly, but with two shield-mates beside them they take <b>half damage</b>. Perfect for holding a gate!', next: true, last: true } ] },
+  { id: 'heroes', name: 'Heroes', when: () => endless() && troops().some(u => U[u.kind].named), steps: [
+    { text: () => { const k = ['odda', 'aethelred', 'aethelflaed'].find(k => troops().some(u => u.kind === k)); return `A <b>hero</b> has come to your burh: <b>★ ${U[k].name}</b>! Tap the ★ to see what they can do. More heroes come as you survive more raids, and a fallen hero comes back after a rest.`; }, next: true, last: true } ] },
   { id: 'camps', name: 'Attacking Danish camps', when: () => endless() && troops().length >= 8 && K.n && reign().camps.some(c => !K.n.won[c.id]), steps: [
     { text: () => 'My lord, your army is getting strong! On the <b>burh map</b> (☰ Menu → Save &amp; quit → Endless), the red <b>⚔</b> marks are <b>Danish camps</b>. Tap one to see how strong it is, then gather soldiers from any of your burhs and march on it.', next: true },
     { text: () => 'Win, and the camp becomes a <b>new burh</b> you can found, with loot for the treasury. But the men you send really leave this burh, and the ones who fall are gone, so don\'t leave the walls empty.', next: true, last: true } ] },

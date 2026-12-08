@@ -1,5 +1,5 @@
 // Hold the Borough: simulation (economy, peasants, troops, Danes, raids).
-import { B, U, RATIONS, TAXES, MONTH_SECS, GREAT_MONTHS, CREW, MASTERS, FAME, HOUSE_LV, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
+import { B, U, RANKS, RANK_BONUS, rankOf, RAISE, HEROES, HERO_BACK, LEVY_MAX, RATIONS, TAXES, MONTH_SECS, GREAT_MONTHS, CREW, MASTERS, FAME, HOUSE_LV, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
 import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
 import { has as tech, renownMult, greatMult, reignGreed, addLearning, OFFICIALS } from './kingdom.js';
 import { lead, skill as gskill, drill, foldShireReeve, foldOfficial, nextCost, promote, rankName, rethinkCost, rethink } from './leaders.js';
@@ -28,7 +28,7 @@ export function newGame(opt) {
     buildings: [], bmap: new Map(), units: [], umap: new Map(), ships: [], shots: [], fx: [], nextId: 1,
     raid: { wave: 0, nextMonth: (opt.month ?? 2) + (opt.firstRaid ?? 4), state: 'calm', greed: 1, plan: null, survived: 0, gelt: 0 },
     sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
-    ruins: [], ring: null, ringOld: null, feastUntil: 0, nextFeast: 0, meadSold: 0, fame: 0, fameLv: 0, fameBest: 0, nextGift: 0, pilgrims: 0, fameT: 0, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false,
+    ruins: [], ring: null, ringOld: null, feastUntil: 0, nextFeast: 0, meadSold: 0, fame: 0, fameLv: 0, fameBest: 0, nextGift: 0, pilgrims: 0, fameT: 0, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false, heroes: {}, heroT: 0, upkeepLate: 0, upkeepMonth: 0, levyRaid: false,
     stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
     lv: { ...(opt.lv || {}) }, off: {}, offCfg: { keep: 500, army: 20 }, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
   });
@@ -446,9 +446,71 @@ export function spawnUnit(kind, x, y, extra = {}) {
   const u = { id: G.nextId++, kind, side: d.side, x, y, z: 0, zT: 0, hp: d.hp, maxhp: d.hp, path: [], target: null, tb: null,
     cd: Math.random() * 0.5, anim: 'idle', at: Math.random(), face: 'se', flip: false, dead: false, deadT: 0,
     role: d.side === 1 ? 'dane' : (kind.startsWith('peasant') ? 'idle' : 'troop'), guard: [x, y], job: null, carry: null, home: null,
-    state: 'idle', thinkT: Math.random() * 0.4, ordered: false, ...extra };
+    state: 'idle', thinkT: Math.random() * 0.4, ordered: false, xp: 0, rank: 0, ...extra };
+  if (u.xp) applyRank(u);
   G.units.push(u); G.umap.set(u.id, u);
   return u;
+}
+// ---------------------------------------------------------------- veterans, elites, heroes
+const ranked = (u) => u.side === 0 && u.role === 'troop' && !U[u.kind].ram && !U[u.kind].hero && !u.levy;
+export function applyRank(u) { // health grows with each rank (damage is applied in hitUnit)
+  const r = ranked(u) ? rankOf(u) : 0; const mh = Math.round(U[u.kind].hp * (1 + RANK_BONUS * r));
+  if (mh !== u.maxhp) { u.hp = Math.max(1, u.hp + (mh - u.maxhp)); u.maxhp = mh; } u.rank = r;
+}
+function gainXp(u, n) {
+  if (!ranked(u) || u.dead) return; const r0 = rankOf(u); u.xp = (u.xp || 0) + n; applyRank(u);
+  if (u.rank > r0) { emit('rank', u);
+    if (u.rank === RANKS.length - 1 && G.mode === 'endless' && Object.values(RAISE).some(r => r.from.includes(u.kind)))
+      toast(`▲▲▲ A ${U[u.kind].name.toLowerCase()} is now Hardened! Select him to raise him to an elite.`, 'gold', 7); }
+}
+export const canRaise = (u, to) => G.mode === 'endless' && !u.dead && RAISE[to].from.includes(u.kind) && rankOf(u) >= RANKS.length - 1;
+export function raiseElite(u, to) {
+  if (G.mode !== 'endless') return { ok: false, why: 'Elites are only raised in your own burhs (endless).' };
+  if (!RAISE[to].from.includes(u.kind)) return { ok: false, why: `A ${U[u.kind].name} can't become a ${U[to].name}.` };
+  if (rankOf(u) < RANKS.length - 1) return { ok: false, why: `He needs to be Hardened first (${RANKS[RANKS.length - 1].xp} experience).` };
+  if (!afford(RAISE[to].cost)) return { ok: false, why: 'You need ' + costText(RAISE[to].cost) };
+  pay(RAISE[to].cost); u.kind = to; u.maxhp = 0; u.hp = 0; applyRank(u); u.hp = u.maxhp; if (!U[to].wall) u.wall = false;
+  emit('raise', u); return { ok: true };
+}
+export function setShieldWall(ids, on) { let n = 0; for (const id of ids) { const u = G.umap.get(id); if (u && !u.dead && U[u.kind].wall) { u.wall = on; n++; } } return n; }
+export const upkeep = () => troops().reduce((s, u) => s + (U[u.kind].upkeep || 0), 0);
+function upkeepMonth() { // elites get paid every month; if not, one goes home
+  const cost = upkeep(); G.upkeepMonth = cost; if (!cost) { G.upkeepLate = 0; return; }
+  if (G.res.silver >= cost) { G.res.silver -= cost; G.upkeepLate = 0; return; }
+  G.upkeepLate = (G.upkeepLate || 0) + 1;
+  if (G.upkeepLate === 1) { toast(`Your elite warriors weren't paid (${cost} silver)! If they aren't paid next month, one will go home.`, 'warn', 8); return; }
+  const el = troops().filter(u => U[u.kind].upkeep); const u = el[(Math.random() * el.length) | 0];
+  if (u) { killQuiet(u); toast(`Unpaid, a ${U[u.kind].name} packs up and goes home to his own lands. Keep enough silver for your elites!`, 'danger', 8); emit('elitegone', u); }
+}
+const heroUnit = (id) => G.units.find(u => u.kind === id && !u.dead);
+function heroAt(id) {
+  const h = G.buildings.find(b => b.type === 'hall'); if (!h) return null;
+  const u = spawnUnit(id, h.x + 0.5 + Math.random() * 2, h.y + h.h + 1 + Math.random()); u.guard = [u.x, u.y]; return u;
+}
+function heroesTick(dt) {
+  if ((G.heroT -= dt) > 0) return; G.heroT = 1;
+  const calm = G.raid.state !== 'active';
+  for (const hd of HEROES) {
+    const st = G.heroes[hd.id];
+    if (!st) { if (calm && G.raid.survived >= hd.raids && heroAt(hd.id)) { G.heroes[hd.id] = { back: 0 }; emit('hero', hd.id);
+      toast(`★ ${U[hd.id].name} has heard of your burh and comes to fight beside you! ${U[hd.id].power}`, 'gold', 10); } continue; }
+    if (st.back) { if (G.time > st.back && heroAt(hd.id)) { st.back = 0; toast(`★ ${U[hd.id].name} is back on their feet!`, 'good', 5); } continue; }
+    if (!heroUnit(hd.id)) st.back = G.time + HERO_BACK; // lost somehow (an old save): back soon
+  }
+  const odda = G.oddaU = heroUnit('odda') || null;
+  if (odda) for (const u of troops()) if (u !== odda && u.hp < u.maxhp && D(u, odda) < 3.2) u.hp = Math.min(u.maxhp, u.hp + 2);
+  const ae = heroUnit('aethelflaed');
+  if (ae) for (const b of G.buildings) if (!b.dane && isDefense(b) && b.hp < b.maxhp && D(ae, { x: b.x + b.w / 2, y: b.y + b.h / 2 }) < 5) b.hp = Math.min(b.maxhp, b.hp + b.maxhp * 0.015);
+  const ar = heroUnit('aethelred');
+  if (ar && !calm && G.units.filter(u => u.levy && !u.dead).length < LEVY_MAX) {
+    const p = G.units.filter(u => !u.dead && u.side === 0 && u.role === 'idle' && !u.spy && D(u, ar) < 10).sort((a, b) => D(a, ar) - D(b, ar))[0];
+    if (p) { killQuiet(p); const l = spawnUnit('spearman', ar.x + (Math.random() - 0.5) * 1.5, ar.y + (Math.random() - 0.5) * 1.5, { levy: true }); l.guard = [l.x, l.y];
+      if (!G.levyRaid) { G.levyRaid = true; toast('Æthelred calls out: "Grab a spear, lads!" Idle peasants join the fight.', 'good', 6); } emit('levy', l); }
+  }
+}
+function leviesHome() { // after the raid the levy goes back to the fields
+  G.levyRaid = false;
+  for (const u of G.units) if (u.levy && !u.dead) { killQuiet(u); spawnUnit(Math.random() < 0.5 ? 'peasant' : 'peasant2', u.x, u.y); }
 }
 function jobless(u) { u.home = null; u.job = null; u.role = 'idle'; u.carry = null; u.path = []; u.state = 'idle'; u.hidden = false; }
 export const peasants = () => G.units.filter(u => !u.dead && u.side === 0 && (u.role === 'idle' || u.role === 'worker'));
@@ -661,6 +723,7 @@ function spawnShip(cargo, land, k) {
 }
 function endRaid() {
   const r = G.raid; r.state = 'calm'; r.wave++; r.survived++; G.stats.raids++;
+  for (const u of troops()) gainXp(u, 2); leviesHome();
   const loot = (10 + r.wave * 8) * (sk('plunder') ? 3 : 1); G.res.silver += loot;
   G.popularity = Math.min(100, G.popularity + 4);
   r.nextMonth = G.month + raidGap();
@@ -734,7 +797,7 @@ function monthTick() {
   G.popDelta = delta;
   G.popularity = Math.max(0, Math.min(100, G.popularity + delta));
   if (rIdx !== G.ration) toast('Not enough bread in the granary! People got ' + RATIONS[rIdx].name.toLowerCase() + '.', 'warn');
-  if (G.mode === 'endless') runOfficials();
+  if (G.mode === 'endless') { runOfficials(); upkeepMonth(); }
   emit('month');
   // raid director
   if (G.scen?.monthTick) G.scen.monthTick(G);
@@ -766,7 +829,7 @@ function sub(dt) {
   population(dt);
   if ((G.scanT -= dt) <= 0) { G.scanT = 1; assignJobs(); }
   if (kingdomOn()) generalStep(dt);
-  if (G.mode === 'endless') { leadersTick(dt); spiesTick(dt); }
+  if (G.mode === 'endless') { leadersTick(dt); spiesTick(dt); heroesTick(dt); }
   for (const u of G.units) unitStep(u, dt);
   for (const s of G.ships) shipStep(s, dt);
   shotsStep(dt);
@@ -833,7 +896,9 @@ function assignJobs() {
 // ---------------------------------------------------------------- movement + combat
 function moveAlong(u, dt) {
   if (!u.path.length) return false;
-  const d = U[u.kind]; let sp = d.speed; if (u.role === 'troop' && techOn('horses')) sp *= 1.3; if (u.role === 'troop' && sk('ride')) sp *= 1.25; if (u.side === 0 && u.role !== 'troop' && sk('fastfeet')) sp *= 1.25;
+  const d = U[u.kind]; let sp = d.speed; if (u.role === 'troop' && techOn('horses')) sp *= 1.3;
+  if (u.wall) sp *= 0.6;
+  if (d.ride) { const tg = u.target && G.umap.get(u.target); u.mounted = !(tg && !tg.dead && D(u, tg) < 2.5); if (u.mounted) sp *= d.ride; } if (u.role === 'troop' && sk('ride')) sp *= 1.25; if (u.side === 0 && u.role !== 'troop' && sk('fastfeet')) sp *= 1.25;
   const t = G.map.ter[idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0))];
   if (t === T.MARSH) sp *= 0.6; else if (t === T.ROAD) sp *= 1.15; else if (t === T.PAVE) sp *= u.side === 0 ? 1.3 : 1.15;
   const [px, py] = u.path[0]; const dx = px - u.x, dy = py - u.y, dist = Math.hypot(dx, dy);
@@ -858,6 +923,10 @@ function hitUnit(att, tgt, dmg) {
   if (tgt.dead) return;
   let k = dmg;
   if (att.side === 0 && alfredNear(att)) k *= 1.25;
+  if (att.side === 0 && att.role === 'troop') { k *= 1 + RANK_BONUS * (att.rank || 0); if (att.wall) k *= 0.9;
+    const o = att.kind !== 'odda' && G.oddaU; if (o && !o.dead && D(o, att) < 3.2) k *= 1.2; }
+  if (tgt.side === 0 && U[tgt.kind].armour) k *= U[tgt.kind].armour;
+  if (tgt.side === 0 && tgt.wall) { let n = 0; for (const o of G.units) if (o !== tgt && o.wall && !o.dead && Math.abs(o.x - tgt.x) < 1.6 && Math.abs(o.y - tgt.y) < 1.6 && D(o, tgt) < 1.6 && ++n >= 2) break; k *= n >= 2 ? 0.5 : 0.8; }
   if (att.side === 0 && att.role === 'troop' && feasting()) k *= 1.25;
   if (att.side === 0 && att.role === 'troop') { k *= armsMult() * (kingdomOn() ? drill() : 1); // Arms and mail ladder, the general's drilling
     if (sk('fury')) k *= 1.25; if (sk('eyes') && U[att.kind].range > 1) k *= 1.3; }
@@ -872,10 +941,11 @@ function hitUnit(att, tgt, dmg) {
 export function killUnit(u, by) {
   if (u.dead) return; u.dead = true; u.deadT = 0; u.anim = 'die'; u.at = 0; G.sel.delete(u.id);
   if (u.home) { const b = G.bmap.get(u.home); if (b && b.worker === u.id) b.worker = null; }
+  if (u.side === 1 && by && by.id && G.umap.get(by.id) === by) gainXp(by, 3);
   if (u.side === 1) { G.stats.kills++; if (sk('plunder')) G.res.silver += 5; if (u.kind === 'guthrum') toast('Guthrum has fallen! (He gets better. He always does.)', 'good'); }
   else { G.stats.lost++; if (u.kind === 'alfred') {
     if (G.mode === 'endless') { G.alfredBack = G.time + 60; toast('King Alfred is wounded and carried off for a lie-down. Back in a minute!', 'danger'); }
-  } }
+  } else if (G.heroes?.[u.kind]) { G.heroes[u.kind].back = G.time + HERO_BACK; toast(`★ ${U[u.kind].name} is wounded and carried off to rest. Back in a minute and a half!`, 'danger', 6); } }
   emit('death', u);
 }
 // a soldier who gets hit turns on whoever hit him (unless you've told him to march somewhere)
@@ -1617,7 +1687,9 @@ export function snapshot() {
     res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId, lv: G.lv, claim: G.claim, off: G.off, offCfg: G.offCfg,
     ter: Array.from(m.ter).join(''), tree: Array.from(m.tree).join(''), rock: Array.from(m.rock).join(''),
     buildings: G.buildings.map(b => ({ ...b, worker: null })),
-    units: G.units.filter(u => !u.dead && u.side === 0 && u.role !== 'amb').map(u => ({ id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, role: u.role === 'worker' ? 'idle' : u.role, spy: u.spy ? 1 : undefined })),
+    units: G.units.filter(u => !u.dead && u.side === 0 && u.role !== 'amb').map(u => u.levy ? { id: u.id, kind: 'peasant', x: u.x, y: u.y, hp: U.peasant.hp, role: 'idle' } : // the levy has gone home
+      ({ id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, role: u.role === 'worker' ? 'idle' : u.role, spy: u.spy ? 1 : undefined, xp: u.xp || undefined, wall: u.wall ? 1 : undefined })),
+    heroes: Object.fromEntries(Object.entries(G.heroes || {}).map(([k, v]) => [k, { left: v.back ? Math.max(1, v.back - G.time) : 0 }])), upkeepLate: G.upkeepLate,
     ruins: G.ruins, ring: G.ring, ringOld: G.ringOld, turned: G.turned, oldEald: G.oldEald,
   });
 }
@@ -1639,9 +1711,11 @@ export function restore(str) {
   if (s.smithDefault) G.smithDefault = s.smithDefault; G.nextFeast = s.nextFeast || 0; G.fameBest = s.fameBest || 0; G.nextGift = s.nextGift || 0; G.fameT = 0;
   for (const b of s.buildings) { const nb = { ...b, worker: null, crew: b.crew ? [] : undefined }; G.buildings.push(nb); G.bmap.set(nb.id, nb);
     for (let j = 0; j < nb.h; j++) for (let i = 0; i < nb.w; i++) m.struct[idx(nb.x + i, nb.y + j)] = nb.id; }
-  for (const u of s.units) { const nu = spawnUnit(u.kind, u.x, u.y); G.umap.delete(nu.id); nu.id = u.id; G.umap.set(nu.id, nu); nu.hp = u.hp; nu.role = u.role;
+  for (const u of s.units) { const nu = spawnUnit(u.kind, u.x, u.y); G.umap.delete(nu.id); nu.id = u.id; G.umap.set(nu.id, nu); nu.role = u.role; nu.xp = u.xp || 0; applyRank(nu); nu.hp = Math.min(nu.maxhp, u.hp); nu.wall = !!u.wall && !!U[u.kind].wall;
     if (u.spy) nu.spy = { harmT: G.time + 40 + Math.random() * 40, lurkT: G.time + 15, glintT: G.time + 8, mark: 0 }; }
   G.ruins = s.ruins || []; G.ring = s.ring || null; G.ringOld = s.ringOld || null; G.turned = s.turned || 0; G.oldEald = !!s.oldEald;
+  G.heroes = {}; for (const [k, v] of Object.entries(s.heroes || {})) G.heroes[k] = { back: v.left || !G.units.some(u => u.kind === k) ? G.time + (v.left || 5) : 0 };
+  G.upkeepLate = s.upkeepLate || 0;
   if (s.mode === 'endless' && !G.units.some(u => u.kind === 'alfred')) G.alfredBack = G.time + (s.alfredLeft || 5); // he was mid lie-down
   recomputeWalls(); G.flowDirty = true; emit('terrain'); emit('new');
   return true;

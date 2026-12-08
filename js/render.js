@@ -108,7 +108,8 @@ function unitSprite(u) {
   let a = u.anim, n = a === 'walk' ? 6 : a === 'attack' ? 5 : a === 'die' ? 5 : 1;
   let f = a === 'walk' ? Math.floor(u.at * 9) % 6 : a === 'attack' ? Math.min(4, Math.floor(u.at * 10)) : a === 'die' ? Math.min(4, Math.floor(u.at * 8)) : 0;
   if (u.dead) { a = 'die'; f = Math.min(4, Math.floor(u.deadT * 8)); }
-  return [`u_${d.sprite}_${u.face}_${a}${f}`, u.flip];
+  const sp = d.fightSprite && (a === 'attack' || a === 'die' || u.mounted === false) ? d.fightSprite : d.sprite; // the mounted thegn gets down to fight
+  return [`u_${sp}_${u.face}_${a}${f}`, u.flip];
 }
 const RES_ICON = { wood: '#8a5a2b', stone: '#9a968c', food: '#d9a441', barley: '#b5c45a', ale: '#c58a2a', spears: '#8f9aa6', bows: '#7a5030', swords: '#c9d1d9' };
 
@@ -282,6 +283,14 @@ function drawUnit(c, u, t) {
   if (u.carry) { c.fillStyle = RES_ICON[u.carry.res] || '#fff'; c.strokeStyle = '#3a2a1a'; c.lineWidth = 1;
     c.beginPath(); c.roundRect(sx - 5 * z, sy - 44 * z, 10 * z, 8 * z, 2 * z); c.fill(); c.stroke(); }
   if (u.hp < u.maxhp || sel) bar(c, sx, sy - 46 * z - (U[u.kind].hero ? 6 * z : 0), 20 * z, u.hp / u.maxhp, u.side ? '#d24a3a' : '#7bd15a');
+  if (u.wall) { // shield wall: a ring of shields at his feet
+    c.strokeStyle = 'rgba(90,140,230,.85)'; c.lineWidth = 2.5 * z; c.beginPath(); c.ellipse(sx, sy, 13 * z, 6.5 * z, 0, 0, 7); c.stroke();
+    for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2 + Math.PI / 4; c.fillStyle = '#2a4d9c'; c.beginPath(); c.arc(sx + Math.cos(an) * 13 * z, sy + Math.sin(an) * 6.5 * z, 3 * z, 0, 7); c.fill();
+      c.fillStyle = '#e0b232'; c.beginPath(); c.arc(sx + Math.cos(an) * 13 * z, sy + Math.sin(an) * 6.5 * z, 1.2 * z, 0, 7); c.fill(); } }
+  if (u.rank && !u.side) { // veteran chevrons
+    const top = sy - (u.hp < u.maxhp || sel ? 52 : 46) * z - (U[u.kind].hero ? 6 * z : 0);
+    c.strokeStyle = '#20140c'; c.lineWidth = 3.2 * z; const chev = () => { for (let i = 0; i < u.rank; i++) { const yy = top - i * 3.6 * z; c.beginPath(); c.moveTo(sx - 4.5 * z, yy + 2.5 * z); c.lineTo(sx, yy); c.lineTo(sx + 4.5 * z, yy + 2.5 * z); c.stroke(); } };
+    chev(); c.strokeStyle = U[u.kind].elite ? '#ffd84a' : '#f0e6c8'; c.lineWidth = 1.6 * z; chev(); }
   if (U[u.kind].hero) { c.fillStyle = u.side ? '#ff6a5a' : '#ffd84a'; c.font = `bold ${Math.round(10 * Math.max(0.8, z))}px system-ui`; c.textAlign = 'center'; c.fillText('★', sx, sy - 52 * z); }
 }
 function drawShots(c) {
