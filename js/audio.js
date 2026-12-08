@@ -43,6 +43,8 @@ export function sfx(name) {
     case 'death': tone(300, t, 0.35, 'triangle', 0.12, sfxGain, 0.4); break;
     case 'coins': [1320, 1660, 1980].forEach((f, i) => tone(f, t + i * 0.05, 0.12, 'triangle', 0.12)); break;
     case 'deliver': tone(880, t, 0.05, 'sine', 0.05); break;
+    case 'bell': [0, 1.1, 2.2].forEach(d => { tone(392, t + d, 2.0, 'sine', 0.07); tone(784 * 1.19, t + d, 1.2, 'sine', 0.025); tone(196, t + d, 2.4, 'sine', 0.04); }); break;
+    case 'cheer': for (let i = 0; i < 6; i++) noise(t + i * 0.07, 0.5, 0.09, 700 + i * 180, 1.2); tone(523, t, 0.3, 'triangle', 0.06); tone(659, t + 0.15, 0.4, 'triangle', 0.06); break;
     case 'horn': [0, 0.5].forEach(d => { tone(147, t + d, 0.45, 'sawtooth', 0.12); tone(220, t + d, 0.45, 'sawtooth', 0.08); }); tone(110, t + 1.0, 1.1, 'sawtooth', 0.14); break;
     case 'victory': [392, 494, 587, 784].forEach((f, i) => tone(f, t + i * 0.13, 0.4, 'triangle', 0.16)); break;
     case 'lose': [392, 349, 311, 262].forEach((f, i) => tone(f, t + i * 0.25, 0.5, 'triangle', 0.16)); break;

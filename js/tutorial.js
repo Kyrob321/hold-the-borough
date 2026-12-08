@@ -86,12 +86,18 @@ export const PAGES = () => [
     'Your War Leader helps on the attack too: idle men join in on whatever the army is breaking, and once the Danes are dead he sends them at the wall to break in. Shield Leader: wounded men heal between fights. Captain: stragglers rejoin the army. Thegn: badly wounded men fall back to your camp. Ealdorman: he hunts down the last Danes.' ] },
   { t: 'Great buildings', s: 'b_minster', p: [
     'Rich burhs can raise great buildings (Build → 🏛 Great tab, endless burhs only). Each burh can have one of each.',
-    'You pay for stage 1 and place it. A peasant becomes its builder: it rises in 3 stages, about 2 months each. Each new stage needs its materials first: tap the building to pay, or leave "pay by itself" ticked. A Master Builder of Wright rank or higher builds 50% faster, and his Quick hands skill adds another 25%.',
+    'You pay for stage 1 and place it. Then a crew of up to 8 peasants turns up (2 always stay free for other jobs). It rises in 3 stages. Each new stage needs its materials first: tap the building to pay, or leave "pay by itself" ticked.',
+    'Haulers carry the wood, stone and ale from your Stockpile to the site, and the rest build. No Stockpile, no hauling! The builders can only build as far as the materials that have arrived. More peasants = faster.',
+    'A Master Builder of Wright rank or higher makes the crew 50% faster, and his Quick hands skill adds another 25%.',
+    'While it is going up, hire a master craftsman (tap the building): a 🪨 Master Mason for the Minster or Keep, or a 🪚 Master Carpenter for the Halls. He works like 3 men, and a master-built building is 10% better at its job and 25% tougher.',
     '⛪ Great Minster: +40 Learning a month for the kingdom, +4 popularity a month, and wounded soldiers nearby heal fast.',
     '👑 Royal Hall: taxes and tribute to the treasury +50%. King Alfred comes to feast every few months: +6 popularity, and soldiers fight 25% harder for a month.',
     '🍺 Mead Hall & Market: sells a quarter of your spare goods each month at 1.5× market price (keeps what the Steward\'s "keep" setting says), and ale cheers twice as many folk.',
     '🏰 Stone Keep: its archers shoot any Dane within 9 tiles, soldiers on or beside it heal, and troops can stand on top.',
-    'Until it is finished it does nothing, and it is weaker. If the Danes burn it, you lose what you paid.' ] },
+    'Until it is finished it does nothing, and it is weaker. If the Danes burn it, you lose what you paid.',
+    'The Danes want them! When a raid is coming, the warning says which great building they are after, and they head straight for it. Guard it well.',
+    'Once it is finished, tap it to build 2 upgrades each (the crew comes back to build them): Scriptorium and Bells for the Minster, Tapestries and Wine cellar for the Royal Hall, a Mint and a Wharf for the Mead Hall, a Hoarding loft and a Curtain wall for the Keep.',
+    'Great buildings come alive: monks walk around the Minster, traders shout at the market stalls, guards pace the top of the Keep, smoke rises from the Royal Hall and the Minster bells ring.' ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',
@@ -223,7 +229,12 @@ export const LESSONS = [
   { id: 'great', name: 'Great buildings', when: () => endless() && !G.buildings.some(b => B[b.type].great) && (res('silver') >= 800 || res('wood') >= 1500 || res('stone') >= 800), steps: [
     { text: () => 'My lord, the burh is rich! Time for something <b>great</b>. Open the <b>🏛 Great</b> tab in the build bar.', hl: ['.tab[data-cat=great]'], done: () => !!document.querySelector('.tab[data-cat=great].on'), onShow: () => tab('great') },
     { text: () => 'A <b>Great Minster</b>, a <b>Royal Hall</b>, a <b>Mead Hall &amp; Market</b> or a <b>Stone Keep</b>. Tap a card to read what it does. You only pay for <b>stage 1</b> now.', hl: ['.card[data-b=minster]', '.card[data-b=royalhall]', '.card[data-b=meadhall]', '.card[data-b=keep]'], next: true },
-    { text: () => 'Great works take time: a peasant becomes the builder and it rises in <b>3 stages</b>. Each stage needs its materials, so keep the stores full. Tap it any time to see how it\'s going.', next: true, last: true } ] },
+    { text: () => 'Great works take time: a <b>crew</b> of peasants builds it in <b>3 stages</b>. Each stage needs its materials, so keep the stores full. Tap it any time to see how it\'s going.', next: true, last: true } ] },
+  { id: 'great_crew', name: 'The building crew', when: () => endless() && G.buildings.some(b => B[b.type].great && !b.done), steps: [
+    { text: () => 'Here comes the <b>crew</b>! Up to 8 peasants work on a great building. The <b>haulers</b> carry wood, stone and ale from your <b>Stockpile</b>, and the rest build, but only as far as the materials that have arrived.', next: true },
+    { text: () => 'Want it faster and better? Tap the building and hire a <b>master craftsman</b>. He works like 3 men, and what he builds is better and tougher. And beware: Danes love to burn a great building!', next: true, last: true } ] },
+  { id: 'great_ups', name: 'Great building upgrades', when: () => endless() && G.buildings.some(b => B[b.type].great && b.done), steps: [
+    { text: () => 'It is finished! Hear the cheering! Now tap it: each great building has <b>2 upgrades</b> you can build, like bells for the Minster or a mint for the market. The crew comes back to build them.', next: true, last: true } ] },
   { id: 'camps', name: 'Attacking Danish camps', when: () => endless() && troops().length >= 8 && K.n && reign().camps.some(c => !K.n.won[c.id]), steps: [
     { text: () => 'My lord, your army is getting strong! On the <b>burh map</b> (☰ Menu → Save &amp; quit → Endless), the red <b>⚔</b> marks are <b>Danish camps</b>. Tap one to see how strong it is, then gather soldiers from any of your burhs and march on it.', next: true },
     { text: () => 'Win, and the camp becomes a <b>new burh</b> you can found, with loot for the treasury. But the men you send really leave this burh, and the ones who fall are gone, so don\'t leave the walls empty.', next: true, last: true } ] },

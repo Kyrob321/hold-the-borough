@@ -187,13 +187,14 @@ function drawBuilding(c, b, t) {
   const shake = b.hitT > 0 ? (Math.random() - 0.5) * 2 : 0; if (b.hitT) b.hitT = Math.max(0, b.hitT - 1 / 60);
   if (sel) { c.save(); c.shadowColor = '#ffe9a8'; c.shadowBlur = 12; }
   draw(c, name, sx + shake, sy, z, false, b.dane ? 1 : 1);
+  if (d.great && b.up) for (const id of Object.keys(b.up)) if (b.up[id] && has(`${d.sprite}_u_${id}`)) draw(c, `${d.sprite}_u_${id}`, sx + shake, sy, z, false, 1); // finished upgrades show on it
   if (sel) c.restore();
   if (b.fire) drawFire(c, b, t);
   if ((b.hp < b.maxhp && b.hp < b.maxhp * 0.999) && (b.hitT || sel || G.units.some(u => !u.dead && u.tb === b.id && (u.side === 1) !== !!b.dane))) {
     const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, (d.elev || 1.6) + 0.4);
     bar(c, hx, hy, 34 * z, b.hp / b.maxhp, b.dane ? '#d24a3a' : '#e8c34a');
   }
-  if (d.great && !b.done) { const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, 2.6); bar(c, hx, hy, 60 * z, greatProgress(b), '#d9a531'); }
+  if (d.great && (!b.done || b.ugId)) { const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, 2.6); bar(c, hx, hy, 60 * z, b.done ? b.gp : greatProgress(b), '#d9a531'); }
   if (b.status && (sel || (t * 2 | 0) % 2 === 0) && (d.job)) {
     const [hx, hy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, 2.2);
     c.font = `${Math.round(11 * Math.max(0.8, z))}px system-ui`; c.textAlign = 'center';
@@ -267,6 +268,8 @@ function drawFx(c, t) {
     else if (f.k === 'goal') { const pulse = (Math.sin(t * 5) + 1) / 2; c.strokeStyle = f.hot ? `rgba(255,120,60,${0.5 + pulse * 0.5})` : `rgba(255,230,120,${0.5 + pulse * 0.5})`; c.lineWidth = 3;
       c.beginPath(); c.ellipse(sx, sy, (f.hot ? 26 : 70) * cam.z * (0.9 + pulse * 0.1), (f.hot ? 13 : 35) * cam.z * (0.9 + pulse * 0.1), 0, 0, 7); c.stroke();
       c.font = `bold ${Math.round(18 * Math.max(0.8, cam.z))}px system-ui`; c.textAlign = 'center'; c.fillStyle = '#fff'; c.fillText(f.hot ? '🍰🔥' : '⛺ SAFETY', sx, sy - (f.hot ? 30 : 20) * cam.z); }
+    else if (f.k === 'smoke') { const k = f.t / f.ttl, [px, py] = toScreen(f.x - k * 0.6, f.y - k * 0.6, f.z + k * 2.2); c.fillStyle = `rgba(200,195,185,${0.45 * (1 - k)})`;
+      c.beginPath(); c.arc(px, py, (5 + k * 12) * cam.z, 0, 7); c.fill(); }
     else if (f.k === 'poof' || f.k === 'splash') { const k = f.t / f.ttl; c.fillStyle = f.k === 'splash' ? `rgba(200,230,255,${1 - k})` : `rgba(230,225,210,${1 - k})`;
       for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(sx + Math.cos(i * 1.3) * k * 14 * cam.z, sy - 8 * cam.z + Math.sin(i * 1.3) * k * 7 * cam.z, (4 + k * 5) * cam.z, 0, 7); c.fill(); } }
   }

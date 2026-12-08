@@ -2,7 +2,12 @@
 export const TW = 64, TH = 32;          // tile diamond at zoom 1 (CSS px)
 export const ZPX = 39.2;                // screen px per 1 unit of height at zoom 1
 export const MONTH_SECS = 30;
-export const GREAT_MONTHS = 2;         // game months of building per great-building stage (my pick)           // real seconds per game month at 1x speed (my pick)
+export const GREAT_MONTHS = 2;         // game months of building per great-building stage with a busy crew (my pick)
+export const CREW = 8;                 // most peasants on one great building's crew (haulers + builders)
+export const MASTERS = {               // master craftsmen you can hire to join a crew (my pick on cost)
+  mason:     { name: 'Master Mason', icon: '🪨', cost: { silver: 2500 }, for: ['minster', 'keep'] },
+  carpenter: { name: 'Master Carpenter', icon: '🪚', cost: { silver: 2000 }, for: ['royalhall', 'meadhall'] },
+};           // real seconds per game month at 1x speed (my pick)
 
 export const RES = [
   { id: 'wood', name: 'Wood', icon: 'i_wood' },
@@ -62,21 +67,29 @@ export const B = {
   minster:    { name: 'Great Minster', w: 4, h: 4, sprite: 'b_minster', hp: 3000, cat: 'great', job: 'build', great: true,
                 stages: [{ wood: 600, stone: 400, silver: 500 }, { stone: 1500, silver: 1500 }, { stone: 2500, wood: 800, silver: 3000 }],
                 cost: { wood: 600, stone: 400, silver: 500 },
+                ups: [{ id: 'scriptorium', name: 'Scriptorium', icon: '📜', cost: { stone: 1200, silver: 2500 }, desc: 'Monks copying books: +50% Learning from the Minster.' },
+                      { id: 'bells', name: 'Bell tower', icon: '🔔', cost: { wood: 800, stone: 600, silver: 1500 }, desc: 'The bells ring out when Danes are seen: raids are warned a month earlier, and +1 popularity a month.' }],
                 desc: 'A great stone church with monks. When finished: +40 Learning a month for the kingdom, folk much happier (+4 a month), and wounded soldiers nearby heal fast.',
                 fact: 'Alfred had important Latin books put into English, and sent a copy of one to every bishop in his kingdom.' },
   royalhall:  { name: 'Royal Hall', w: 5, h: 4, sprite: 'b_royalhall', hp: 2500, cat: 'great', job: 'build', great: true,
                 stages: [{ wood: 1200, silver: 800 }, { wood: 2000, stone: 400, silver: 2000 }, { wood: 1500, silver: 5000 }],
                 cost: { wood: 1200, silver: 800 },
+                ups: [{ id: 'tapestry', name: 'Tapestries', icon: '🧵', cost: { silver: 4000 }, desc: 'Fine hangings for the hall: King Alfred comes to feast twice as often.' },
+                      { id: 'cellar', name: 'Mead cellar', icon: '🍯', cost: { wood: 1000, ale: 300, silver: 1500 }, desc: 'Plenty to drink: each feast lasts twice as long.' }],
                 desc: "A king's feasting hall. When finished: this burh's taxes and its tribute to the treasury go up by half, and King Alfred comes to feast every few months (happy folk, and your soldiers fight harder for a month).",
                 fact: 'Alfred and his household moved from royal estate to royal estate all year, eating the food each one had stored up.' },
   meadhall:   { name: 'Mead Hall & Market', w: 4, h: 3, sprite: 'b_meadhall', hp: 1800, cat: 'great', job: 'build', great: true,
                 stages: [{ wood: 800, silver: 500 }, { wood: 1500, silver: 1200, ale: 150 }, { wood: 1000, silver: 3000 }],
                 cost: { wood: 800, silver: 500 },
+                ups: [{ id: 'mint', name: 'Mint', icon: '🪙', cost: { stone: 600, silver: 3000 }, desc: 'Strike your own silver pennies: +3 silver a month for every person in the burh.' },
+                      { id: 'wharf', name: 'Trading wharf', icon: '🛶', cost: { wood: 2000, silver: 2000 }, desc: 'Boats bring more traders: sells 40% of your spare goods each month instead of 25%.' }],
                 desc: 'A busy hall where traders meet. When finished: every month it sells a share of your spare goods for silver at good prices (no Market needed), and each barrel of ale cheers twice as many folk.',
                 fact: "Alfred's burhs were market towns too. Many had a mint where silver pennies were struck." },
   keep:       { name: 'Stone Keep', w: 3, h: 3, sprite: 'b_keep', hp: 8000, elev: 3.2, tower: true, cat: 'great', job: 'build', great: true,
                 stages: [{ stone: 800, wood: 300 }, { stone: 2000 }, { stone: 3000, silver: 1500 }],
                 cost: { stone: 800, wood: 300 },
+                ups: [{ id: 'loft', name: 'Archer loft', icon: '🏹', cost: { wood: 1500, stone: 800 }, desc: 'A timber fighting gallery on top: the keep shoots twice as fast.' },
+                      { id: 'curtain', name: 'Curtain wall', icon: '🛡', cost: { stone: 3000, silver: 1000 }, desc: 'A stone wall round its foot: +50% hit points, and its archers reach 12 tiles instead of 9.' }],
                 desc: 'A huge stone stronghold. When finished: its own archers shoot any Dane in range, soldiers on it or beside it heal, and troops can stand on top (they shoot far and are hard to hit).',
                 fact: 'The Burghal Hidage, a list from about 914, says how many men each burh needed: four men for every pole (about 5 m) of wall.' },
   // scenario-only
@@ -99,6 +112,10 @@ export const CATS = [
 export const U = {
   peasant:   { name: 'Peasant', side: 0, hp: 25, dmg: 2, cd: 1.2, range: 1, speed: 1.6, sprite: 'peasant' },
   peasant2:  { name: 'Peasant', side: 0, hp: 25, dmg: 2, cd: 1.2, range: 1, speed: 1.6, sprite: 'peasant2' },
+  // townsfolk who just bring the great buildings to life (role 'amb': not counted, not attacked, not saved)
+  monk:      { name: 'Monk', side: 0, hp: 25, dmg: 0, cd: 1, range: 1, speed: 0.9, sprite: 'monk', desc: 'A monk of the Great Minster, off to copy books or ring the bell.' },
+  mason:     { name: 'Master craftsman', side: 0, hp: 25, dmg: 0, cd: 1, range: 1, speed: 1.2, sprite: 'mason', desc: 'A master craftsman you hired. He works as fast as three men, and the building will be master-built.' },
+  trader:    { name: 'Trader', side: 0, hp: 25, dmg: 0, cd: 1, range: 1, speed: 1.0, sprite: 'peasant2', desc: 'A trader selling at the Mead Hall\'s stalls.' },
   spearman:  { name: 'Fyrd Spearman', plural: 'Spearmen', side: 0, hp: 70, dmg: 8, cd: 1.0, range: 1, speed: 1.5, sprite: 'spearman',
                cost: { spears: 1 }, desc: 'Cheap and sturdy. Every free man owed service in the fyrd.' },
   archer:    { name: 'Archer', plural: 'Archers', side: 0, hp: 40, dmg: 6, cd: 1.4, range: 6, speed: 1.6, sprite: 'archer',
