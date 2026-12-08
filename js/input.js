@@ -1,5 +1,5 @@
 // Mouse, keyboard and touch input.
-import { G, emit, bAt, orderMove, orderAttack, orderAttackB, placeBuilding, canPlace, demolish, afford, isDefense, toast, bCost } from './game.js';
+import { G, emit, bAt, orderMove, orderAttack, orderAttackB, placeBuilding, canPlace, demolish, afford, isDefense, toast, bCost, digUp } from './game.js';
 import { B, U } from './data.js';
 import { cam, view, toWorld, toScreen, clampCam, iso } from './render.js';
 
@@ -219,7 +219,9 @@ function tap(px, py, type) {
     return;
   }
   if (tool.kind === 'demolish') {
-    const b = buildingAt(px, py); if (b) emit('askDemolish', b); return;
+    const b = buildingAt(px, py); if (b) { emit('askDemolish', b); return; }
+    if (G.mode === 'endless' && digUp(wx | 0, wy | 0)) toast('Dug up the path.', 'info', 2);
+    return;
   }
   // Athelney: while the cakes burn, a tap on the hearth always rescues them (even with troops selected or standing near)
   if (G.cakes && G.cakes.on) { const hb = buildingAt(px, py); if (hb && hb.type === 'hearth') { view.selB = hb.id; emit('select'); return; } }

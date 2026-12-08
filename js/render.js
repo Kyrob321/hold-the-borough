@@ -1,6 +1,6 @@
 // Isometric renderer: terrain chunks + depth-sorted sprites + effects.
 import { G, bAt, isDefense, greatProgress } from './game.js';
-import { B, U, TW, TH, ZPX } from './data.js';
+import { B, U, TW, TH, ZPX, HOUSE_LV, MONTH_SECS } from './data.js';
 import { T } from './map.js';
 import { draw, has, A } from './assets.js';
 
@@ -33,7 +33,7 @@ const COL = {
   [T.GRASS]: ['#7f9f4b', '#88a852', '#77964a'], [T.FOREST]: ['#5f8240', '#668a44', '#58793b'],
   [T.STONE]: ['#8d8c7a', '#999784', '#83826f'], [T.WATER]: ['#3f7ea0', '#4686a8', '#3a7698'],
   [T.SHORE]: ['#c2b080', '#cbb98a', '#b8a675'], [T.MARSH]: ['#6a7a46', '#71824b', '#62703f'],
-  [T.ROAD]: ['#9a7d55', '#a3855b', '#917550'],
+  [T.ROAD]: ['#9a7d55', '#a3855b', '#917550'], [T.PAVE]: ['#9c968a', '#a7a194', '#928c80'],
 };
 function diamond(c, x, y, grow = 0.6) {
   c.beginPath(); c.moveTo(x, y - TH / 2 - grow); c.lineTo(x + TW / 2 + grow, y); c.lineTo(x, y + TH / 2 + grow); c.lineTo(x - TW / 2 - grow, y); c.closePath();
@@ -66,6 +66,12 @@ function buildChunk(cx, cy) {
     } else if (t === T.STONE || t === T.ROAD || t === T.SHORE) {
       c.fillStyle = t === T.STONE ? 'rgba(70,68,60,.45)' : 'rgba(90,70,40,.3)';
       for (let k = 0; k < 4; k++) { c.beginPath(); c.ellipse(X + (r(k) - 0.5) * TW * 0.6, Y + (r(k + 3) - 0.5) * TH * 0.6, 2 + r(k + 9) * 2, 1 + r(k + 11), 0, 0, 7); c.fill(); }
+    } else if (t === T.PAVE) { // cobbles: a grid of little stones
+      c.strokeStyle = 'rgba(70,66,58,.45)'; c.lineWidth = 0.8;
+      for (let a = 1; a < 4; a++) { const f = a / 4 - 0.5;
+        c.beginPath(); c.moveTo(X + f * TW / 2 - TW / 4, Y + f * TH / 2 + TH / 4); c.lineTo(X + f * TW / 2 + TW / 4, Y + f * TH / 2 - TH / 4); c.stroke();
+        c.beginPath(); c.moveTo(X - f * TW / 2 - TW / 4, Y + f * TH / 2 - TH / 4); c.lineTo(X - f * TW / 2 + TW / 4, Y + f * TH / 2 + TH / 4); c.stroke(); }
+      c.fillStyle = 'rgba(255,255,255,.12)'; for (let k = 0; k < 3; k++) { c.beginPath(); c.ellipse(X + (r(k) - 0.5) * TW * 0.5, Y + (r(k + 3) - 0.5) * TH * 0.5, 2, 1, 0, 0, 7); c.fill(); }
     } else if (t === T.WATER) {
       c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1.2;
       for (let k = 0; k < 2; k++) { const gx = X + (r(k) - 0.5) * TW * 0.5, gy = Y + (r(k + 4) - 0.5) * TH * 0.5;
@@ -158,7 +164,22 @@ export function render(t) {
   for (const fl of view.flash) { const [sx, sy] = toScreen(fl.x, fl.y); const a = 1 - fl.t / 0.6; if (a <= 0) continue;
     c.strokeStyle = `rgba(255,240,180,${a})`; c.lineWidth = 2; c.beginPath(); c.ellipse(sx, sy, (10 + fl.t * 40) * z, (5 + fl.t * 20) * z, 0, 0, 7); c.stroke(); fl.t += 1 / 60; }
   view.flash = view.flash.filter(f => f.t < 0.6);
-  if (view.night) { c.fillStyle = `rgba(20,25,60,${0.45 * view.night})`; c.fillRect(-10, -10, cam.vw + 20, cam.vh + 20); }
+  if (G.mode === 'endless') view.night = dusk();
+  if (view.night) { c.fillStyle = `rgba(20,25,60,${0.45 * view.night})`; c.fillRect(-10, -10, cam.vw + 20, cam.vh + 20); drawLights(c, t, inView); }
+}
+// endless burhs: a short evening at the end of every month, when torches and braziers glow (v2.6)
+export function dusk() { const p = G.monthT / MONTH_SECS; return p < 0.7 ? 0 : p < 0.8 ? (p - 0.7) / 0.1 * 0.7 : p < 0.94 ? 0.7 : Math.max(0, (1 - p) / 0.06 * 0.7); }
+const LIGHTS = { torch: [1.5, 2.4], brazier: [1.0, 3.6], campfire: [0.4, 3.0], hall: [1.0, 2.6], house: [0.9, 1.6] };
+function drawLights(c, t, inView) {
+  c.save(); c.globalCompositeOperation = 'lighter'; const z = cam.z;
+  for (const b of G.buildings) { const L = LIGHTS[b.type]; if (!L || !inView(b.x, b.y) || b.dane) continue;
+    if (b.type === 'house' && (b.lv || 1) < 2) continue; // only done-up houses have candles to spare
+    const fl = 0.85 + Math.sin(t * 9 + b.id) * 0.08 + Math.sin(t * 23 + b.id * 3) * 0.05;
+    const [sx, sy] = toScreen(b.x + b.w / 2, b.y + b.h / 2, L[0]); const r = L[1] * 26 * z * fl;
+    const g = c.createRadialGradient(sx, sy, 0, sx, sy, r); const a = 0.55 * view.night * fl;
+    g.addColorStop(0, `rgba(255,190,90,${a})`); g.addColorStop(0.4, `rgba(255,140,50,${a * 0.45})`); g.addColorStop(1, 'rgba(255,120,40,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(sx, sy, r, 0, 7); c.fill(); }
+  c.restore();
 }
 
 function waterShimmer(t) {
@@ -181,6 +202,7 @@ function drawBuilding(c, b, t) {
   const [sx, sy] = toScreen(b.x + b.w / 2, b.y + b.h / 2);
   let name = d.sprite;
   if (d.great && !b.done) name = d.sprite + '_s' + Math.min(2, b.gs); // foundations and scaffold, then half-built
+  if (b.type === 'house' && b.lv > 1 && has(HOUSE_LV[b.lv - 1].sprite)) name = HOUSE_LV[b.lv - 1].sprite; // done-up houses
   if (d.wall) name = (d.wall === 'pal' ? 'w_pal_' : 'w_stone_') + b.mask;
   if (d.gate) name = `g_${d.gate}_${b.axis || 'x'}`;
   const sel = view.selB === b.id;
@@ -305,7 +327,7 @@ function drawGhostFoot(c) {
 }
 function drawGhost(c) {
   const g = view.ghost; const d = B[g.type];
-  if (g.line) { if (g.remove) return; for (const [x, y] of g.line) { const [sx, sy] = toScreen(x + 0.5, y + 0.5); draw(c, (d.wall === 'pal' ? 'w_pal_' : 'w_stone_') + 0, sx, sy, cam.z, false, 0.55); } return; }
+  if (g.line) { if (g.remove || d.ground) return; for (const [x, y] of g.line) { const [sx, sy] = toScreen(x + 0.5, y + 0.5); draw(c, (d.wall === 'pal' ? 'w_pal_' : 'w_stone_') + 0, sx, sy, cam.z, false, 0.55); } return; }
   let name = d.sprite; if (d.wall) name = (d.wall === 'pal' ? 'w_pal_0' : 'w_stone_0'); if (d.gate) name = `g_${d.gate}_x`;
   const [sx, sy] = toScreen(g.x + d.w / 2, g.y + d.h / 2);
   draw(c, name, sx, sy, cam.z, false, 0.6);
@@ -318,7 +340,7 @@ export function drawMinimap(mc) {
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, S, S);
   // rotate 45deg so it matches the isometric view
   c.save(); c.translate(S / 2, S / 2); c.scale(0.70, 0.36); c.rotate(Math.PI / 4); c.translate(-G.W * k / 2, -G.H * k / 2);
-  const m = G.map; const MC = { 0: '#7f9f4b', 1: '#45652e', 2: '#8d8c7a', 3: '#3f7ea0', 4: '#c2b080', 5: '#5d6c3c', 6: '#9a7d55' };
+  const m = G.map; const MC = { 0: '#7f9f4b', 1: '#45652e', 2: '#8d8c7a', 3: '#3f7ea0', 4: '#c2b080', 5: '#5d6c3c', 6: '#9a7d55', 7: '#a7a194' };
   for (let y = 0; y < G.H; y++) for (let x = 0; x < G.W; x++) { const i = y * G.W + x; c.fillStyle = m.tree[i] ? '#3f5f2a' : MC[m.ter[i]]; c.fillRect(x * k, y * k, k + 0.6, k + 0.6); }
   for (const b of G.buildings) { c.fillStyle = b.dane ? '#c33' : isDefense(b) ? '#d9d2bf' : '#f0c04a'; c.fillRect(b.x * k, b.y * k, b.w * k, b.h * k); }
   for (const u of G.units) if (!u.dead && !u.hidden) { c.fillStyle = u.side ? '#ff3b2b' : u.role === 'troop' ? '#5aa0ff' : '#fff2c0'; c.fillRect(u.x * k - 1.5, u.y * k - 1.5, 3, 3); }

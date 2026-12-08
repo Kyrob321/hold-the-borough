@@ -3,6 +3,20 @@ export const TW = 64, TH = 32;          // tile diamond at zoom 1 (CSS px)
 export const ZPX = 39.2;                // screen px per 1 unit of height at zoom 1
 export const MONTH_SECS = 30;
 export const GREAT_MONTHS = 3;         // game months per great-building stage (and per upgrade) with a full crew; Kyle: keep it realistic
+// Town fame (v2.6): decorations, paved streets, fine houses and great buildings add up; each level brings a reward. (my pick)
+export const FAME = [
+  { at: 0,   name: 'A quiet burh' },
+  { at: 40,  name: 'Known in the shire', reward: 'Newcomers arrive 25% faster.' },
+  { at: 120, name: 'Talk of Wessex', reward: 'Pilgrims and visitors: +1 silver a month for every 10 fame.' },
+  { at: 250, name: 'A famous burh', reward: 'Travelling merchants: your Market and Mead Hall sell for 20% more.' },
+  { at: 450, name: 'Jewel of Wessex', reward: 'The King sends gifts every few months.' },
+  { at: 750, name: 'A legend', reward: '+5 Renown for your kingdom when the crown passes.' },
+];
+export const HOUSE_LV = [ // house levels: room and fame (level 1 = the plain house)
+  { name: 'House', room: 8, fame: 0, sprite: 'b_house' },
+  { name: 'Family House', room: 10, fame: 2, sprite: 'b_house_l2' },
+  { name: "Thegn's House", room: 12, fame: 5, sprite: 'b_house_l3' },
+];
 export const CREW = 8;                 // most peasants on one great building's crew (haulers + builders)
 export const MASTERS = {               // master craftsmen you can hire to join a crew (my pick on cost)
   mason:     { name: 'Master Mason', icon: '🪨', cost: { silver: 2500 }, for: ['minster', 'keep'] },
@@ -92,6 +106,28 @@ export const B = {
                       { id: 'curtain', name: 'Curtain wall', icon: '🛡', cost: { stone: 3000, silver: 1000 }, desc: 'A stone wall round its foot: +50% hit points, its archers reach 12 tiles instead of 9, and they shoot fire arrows at longships on the river.' }],
                 desc: 'A huge stone stronghold. When finished: its own archers shoot any Dane in range, soldiers on it or beside it heal, and troops can stand on top (they shoot far and are hard to hit).',
                 fact: 'The Burghal Hidage, a list from about 914, says how many men each burh needed: four men for every pole (about 5 m) of wall.' },
+  // Town looks (v2.6): endless burhs only. fame = Town fame it adds (see FAME). Paths and streets are drawn like walls and change the ground. (my pick on numbers)
+  path:       { name: 'Dirt Path', w: 1, h: 1, cost: { wood: 1 }, cat: 'decor', drag: true, ground: 'road', fame: 0,
+                desc: 'A beaten earth path. Folk walk a little faster on it. Drag to lay a line. You can pave it later.' },
+  street:     { name: 'Paved Street', w: 1, h: 1, cost: { stone: 3 }, cat: 'decor', drag: true, ground: 'pave', fame: 1,
+                desc: 'Stone paving: folk walk much faster on it, and it adds to Town fame (1 a tile for the first 60). Houses beside it grow finer. Drag to lay a line (also over dirt paths).' },
+  torch:      { name: 'Torch Post', w: 1, h: 1, sprite: 'b_torch', hp: 60, cost: { wood: 15 }, cat: 'decor', fame: 2, light: 1, deco: true,
+                desc: 'Lights up the street when the sun goes down. +2 Town fame.' },
+  banner:     { name: 'Banner Pole', w: 1, h: 1, sprite: 'b_banner', hp: 60, cost: { wood: 20, silver: 30 }, cat: 'decor', fame: 4, deco: true,
+                desc: 'The blue banner of your burh. +4 Town fame.' },
+  brazier:    { name: 'Iron Brazier', w: 1, h: 1, sprite: 'b_brazier', hp: 120, cost: { stone: 20, silver: 40 }, cat: 'decor', fame: 6, light: 2, deco: true,
+                desc: 'A big fire basket that glows brightly at night. +6 Town fame.' },
+  well:       { name: 'Covered Well', w: 1, h: 1, sprite: 'b_well', hp: 200, cost: { wood: 60, stone: 80 }, cat: 'decor', fame: 10, deco: true,
+                desc: 'Clean water close to home. Houses near it grow finer. +10 Town fame.' },
+  cross:      { name: 'Stone Cross', w: 1, h: 1, sprite: 'b_cross', hp: 400, cost: { stone: 150, silver: 100 }, cat: 'decor', fame: 20, deco: true,
+                desc: 'A tall carved cross where folk gather to pray and hear news. +20 Town fame.',
+                fact: 'Saxon stone crosses were carved with vines, beasts and Bible stories, and once brightly painted. Some, like the Ruthwell Cross, still stand.' },
+  dragon:     { name: 'Dragon Standard', w: 1, h: 1, sprite: 'b_dragon', hp: 150, cost: { wood: 80, silver: 250 }, cat: 'decor', fame: 25, deco: true,
+                desc: 'The golden dragon of Wessex on a red banner, flying high. +25 Town fame.',
+                fact: 'Old chronicles say the kings of Wessex fought under a golden dragon banner. The white horse carved on the hill at Uffington is much older than Alfred.' },
+  statue:     { name: 'Statue of Alfred', w: 2, h: 2, sprite: 'b_statue', hp: 1200, cost: { stone: 400, silver: 600 }, cat: 'decor', fame: 60, deco: true,
+                desc: 'King Alfred in stone, sword raised. Visitors come from far away to see it. +60 Town fame.',
+                fact: 'There really is a big statue of Alfred in Winchester, but it was put up in 1901, a thousand years after he died.' },
   // scenario-only
   danetent:   { name: 'Danish Tent', w: 1, h: 1, sprite: 'b_danetent', hp: 150, fixed: true, dane: true, desc: 'Part of the Danish siege camp.' },
   jarlhall:   { name: "Jarl's Longhouse", w: 4, h: 3, sprite: 'b_hall', hp: 900, fixed: true, dane: true, desc: 'The Danish jarl\'s hall in the middle of his camp. Burn it and the camp is broken.' },
@@ -106,6 +142,7 @@ export const CATS = [
   { id: 'walls', name: 'Walls', icon: 'w_pal_10' },
   { id: 'army', name: 'Army', icon: 'b_muster' },
   { id: 'great', name: 'Great', icon: 'b_minster' },
+  { id: 'decor', name: 'Decor', icon: 'b_dragon' },
 ];
 
 // Units. hp, dmg per hit, cd = seconds between hits, range in tiles, speed tiles/sec. (my pick)

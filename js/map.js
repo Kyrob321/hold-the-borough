@@ -1,5 +1,5 @@
 // Terrain generation, passability, A* paths and the Danish flow field.
-export const T = { GRASS: 0, FOREST: 1, STONE: 2, WATER: 3, SHORE: 4, MARSH: 5, ROAD: 6 };
+export const T = { GRASS: 0, FOREST: 1, STONE: 2, WATER: 3, SHORE: 4, MARSH: 5, ROAD: 6, PAVE: 7 };
 
 export function rng(seed) {
   let a = seed >>> 0;

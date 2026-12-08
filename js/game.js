@@ -1,5 +1,5 @@
 // Hold the Borough: simulation (economy, peasants, troops, Danes, raids).
-import { B, U, RATIONS, TAXES, MONTH_SECS, GREAT_MONTHS, CREW, MASTERS, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
+import { B, U, RATIONS, TAXES, MONTH_SECS, GREAT_MONTHS, CREW, MASTERS, FAME, HOUSE_LV, SILLY, MARKET, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, LAND, claimCost } from './data.js';
 import { genMap, T, astar, flowField, DIRS, rng } from './map.js';
 import { has as tech, renownMult, greatMult, reignGreed, addLearning, OFFICIALS } from './kingdom.js';
 import { lead, skill as gskill, drill, foldShireReeve, foldOfficial, nextCost, promote, rankName, rethinkCost, rethink } from './leaders.js';
@@ -28,7 +28,7 @@ export function newGame(opt) {
     buildings: [], bmap: new Map(), units: [], umap: new Map(), ships: [], shots: [], fx: [], nextId: 1,
     raid: { wave: 0, nextMonth: (opt.month ?? 2) + (opt.firstRaid ?? 4), state: 'calm', greed: 1, plan: null, survived: 0, gelt: 0 },
     sel: new Set(), flowDirty: true, flow: null, arriveT: 0, leaveT: 0, scanT: 0, alfredBack: 0,
-    ruins: [], ring: null, ringOld: null, feastUntil: 0, nextFeast: 0, meadSold: 0, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false,
+    ruins: [], ring: null, ringOld: null, feastUntil: 0, nextFeast: 0, meadSold: 0, fame: 0, fameLv: 0, fameBest: 0, nextGift: 0, pilgrims: 0, fameT: 0, turned: 0, lt: null, gen: null, spyCount: 0, oldEald: false,
     stats: { kills: 0, lost: 0, raids: 0, built: 0 }, over: null, eventLog: [], smithDefault: 'spears',
     lv: { ...(opt.lv || {}) }, off: {}, offCfg: { keep: 500, army: 20 }, claim: opt.off ? { x0: opt.off, y0: opt.off, x1: opt.off + 55, y1: opt.off + 55, n: 0 } : null,
   });
@@ -67,7 +67,16 @@ export function canPlace(type, x, y) {
   const d = B[type], m = G.map;
   if (d.great) { if (G.mode !== 'endless') return { ok: false, why: 'Great buildings are for your endless burhs' };
     if (G.buildings.some(b => b.type === type)) return { ok: false, why: `This burh already has a ${d.name} (one of each per burh)` }; }
+  if (d.cat === 'decor' && G.mode !== 'endless') return { ok: false, why: 'Decorations are for your endless burhs' };
   if (x < 0 || y < 0 || x + d.w > G.W || y + d.h > G.H) return { ok: false, why: 'Off the map' };
+  if (d.ground) { const k = idx(x, y), t = m.ter[k]; // a path or street changes the ground itself
+    if (!inClaim(x, y)) return { ok: false, why: 'Not your land yet: claim more hides in 📈 Improve' };
+    if (m.struct[k] >= 0) return { ok: false, why: 'Something is already built here' };
+    if (t === T.WATER || t === T.MARSH) return { ok: false, why: "Can't lay a path there" };
+    if (t === T.STONE) return { ok: false, why: 'Save the stony ground for quarries' };
+    if (m.tree[k] || m.rock[k]) return { ok: false, why: 'Trees or rocks in the way' };
+    if (t === T.PAVE || (d.ground === 'road' && t === T.ROAD)) return { ok: false, why: d.ground === 'road' ? 'Already a path' : 'Already paved' };
+    return { ok: true }; }
   let stone = 0;
   for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
     const k = idx(x + i, y + j), t = m.ter[k];
@@ -171,6 +180,7 @@ export function placeBuilding(type, x, y, free = false) {
     if (!afford(cost)) return { ok: false, why: 'Not enough ' + Object.keys(cost).filter(k => G.res[k] < cost[k]).join(' and ') };
     pay(cost); var paid = cost;
   }
+  if (d.ground) { G.map.ter[idx(x, y)] = d.ground === 'pave' ? T.PAVE : T.ROAD; G.flowDirty = true; if (!free) G.stats.built++; emit('terrain'); return { ok: true }; }
   if (d.gate || d.tower || d.wall === 'stone') for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const o = bAt(x + i, y + j); if (o && (B[o.type].wall || (d.gate === 'stone' && o.type === 'woodgate')) && o.type !== type) demolish(o); }
   const b = { id: G.nextId++, type, x, y, w: d.w, h: d.h, hp: d.hp, maxhp: d.hp, worker: null, timer: 0, fire: 0, mask: 0,
     prod: type === 'smithy' ? G.smithDefault : null, built: G.time, dane: !!d.dane, paid: paid || undefined };
@@ -326,6 +336,57 @@ function ambStep(u, dt) {
     goTo(u, Math.max(0, Math.min(G.W - 1, gx | 0)), Math.max(0, Math.min(G.H - 1, gy | 0))); }
 }
 // every second: the keep's archers shoot, the minster and keep heal soldiers nearby, living details
+// ---------------------------------------------------------------- town looks (v2.6): fame, its rewards, houses that grow finer
+export function digUp(x, y) { // Remove mode on a path or paved tile: back to grass (no refund)
+  if (x < 0 || y < 0 || x >= G.W || y >= G.H || !inClaim(x, y)) return false; const k = idx(x, y), t = G.map.ter[k];
+  if (G.map.struct[k] >= 0 || (t !== T.ROAD && t !== T.PAVE)) return false;
+  G.map.ter[k] = T.GRASS; G.flowDirty = true; emit('terrain'); return true;
+}
+export const fameSell = () => (G.mode === 'endless' && (G.fameLv || 0) >= 3 ? 1.2 : 1); // travelling merchants
+export function fameParts() { // what Town fame is made of (for the score and the Fame panel)
+  const p = { decor: 0, streets: 0, houses: 0, great: 0, happy: 0 }, seen = {};
+  for (const b of G.buildings) { const d = B[b.type];
+    if (d.deco) { const n = seen[b.type] = (seen[b.type] || 0) + 1; p.decor += (d.fame || 0) * (n <= 5 ? 1 : n <= 15 ? 0.5 : 0.25); } // the same thing over and over impresses folk less
+    else if (b.type === 'house') p.houses += HOUSE_LV[(b.lv || 1) - 1].fame;
+    else if (d.great && b.done) p.great += 40 + 10 * Object.values(b.up || {}).filter(Boolean).length; }
+  const t = G.map.ter; let pv = 0; for (let i = 0; i < t.length; i++) if (t[i] === T.PAVE) pv++;
+  p.streets = Math.min(pv, 60) + Math.max(0, pv - 60) * 0.25; p.decor = Math.round(p.decor); p.streets = Math.round(p.streets);
+  p.happy = G.popularity >= 80 ? 20 : G.popularity >= 65 ? 10 : 0;
+  return p;
+}
+export const fameLevel = (f) => { let lv = 0; FAME.forEach((x, i) => { if (f >= x.at) lv = i; }); return lv; };
+function townTick(dt) {
+  if (G.mode !== 'endless' || (G.fameT = (G.fameT || 0) - dt) > 0) return; G.fameT = 2;
+  const p = fameParts(); G.fame = Object.values(p).reduce((a, b) => a + b, 0);
+  const lv = fameLevel(G.fame); G.fameLv = lv;
+  if (lv > (G.fameBest || 0)) { G.fameBest = lv; const f = FAME[lv];
+    toast(`⭐ Your burh is now "${f.name}"! ${f.reward}`, 'gold', 9); emit('fame', lv);
+    if (lv >= 4 && !G.nextGift) G.nextGift = G.month + 1; }
+}
+function near(b, r, test) { for (let j = -r; j < b.h + r; j++) for (let i = -r; i < b.w + r; i++) { const x = b.x + i, y = b.y + j; if (x >= 0 && y >= 0 && x < G.W && y < G.H && test(x, y)) return true; } return false; }
+function housesMonth() { // folk do up their houses when the burh is happy and fine; and let them slip when it's miserable
+  let up = 0;
+  for (const b of G.buildings) { if (b.type !== 'house' || b.fire) continue; const lv = b.lv || 1;
+    if (G.popularity < 35 && lv > 1) { b.lv = lv - 1; toast(`Hard times: a ${HOUSE_LV[lv - 1].name} has fallen into disrepair.`, 'warn', 4); break; }
+    if (up >= 2 || G.popularity < 60) continue;
+    const paved = near(b, 1, (x, y) => G.map.ter[idx(x, y)] === T.PAVE), road = paved || near(b, 1, (x, y) => G.map.ter[idx(x, y)] === T.ROAD);
+    const deco = near(b, 5, (x, y) => { const o = bAt(x, y); return !!(o && B[o.type].deco); });
+    const ok2 = lv === 1 && ((G.fameLv || 0) >= 1 || road || deco);
+    const ok3 = lv === 2 && G.popularity >= 70 && (G.fameLv || 0) >= 2 && paved && deco;
+    if ((ok2 || ok3) && Math.random() < 0.5) { b.lv = lv + 1; up++;
+      if (!G.stats.houseUp) toast(`🏠 A family has done up their home: it's now a ${HOUSE_LV[lv].name} (more room, more fame). Happy folk, paths, paving and decorations nearby make houses grow finer.`, 'good', 9);
+      G.stats.houseUp = (G.stats.houseUp || 0) + 1; emit('houseUp', b); }
+  }
+}
+function fameMonth() {
+  if (G.mode !== 'endless') return;
+  housesMonth();
+  const lv = G.fameLv || 0;
+  if (lv >= 2) { const v = Math.floor((G.fame || 0) / 10); G.res.silver += v; G.pilgrims = v; } else G.pilgrims = 0;
+  if (lv >= 4 && G.month >= (G.nextGift || 0)) { G.nextGift = G.month + 3 + ((Math.random() * 3) | 0);
+    const g = { wood: 300 + G.fame, stone: 200 + (G.fame >> 1), silver: 500 + G.fame * 2 }; for (const [k, v] of Object.entries(g)) G.res[k] += Math.round(v);
+    toast(`🎁 A gift from King Alfred for the finest burh in Wessex: ${costText(g)}!`, 'gold', 8); emit('gift', g); }
+}
 function greatTick(dt) {
   if (G.mode !== 'endless') return;
   if ((G.ambT = (G.ambT || 0) - dt) <= 0) { G.ambT = 2; assignCrews(); ambSync(); }
@@ -393,14 +454,14 @@ function jobless(u) { u.home = null; u.job = null; u.role = 'idle'; u.carry = nu
 export const peasants = () => G.units.filter(u => !u.dead && u.side === 0 && (u.role === 'idle' || u.role === 'worker'));
 export const troops = () => G.units.filter(u => !u.dead && u.side === 0 && u.role === 'troop');
 export const danes = () => G.units.filter(u => !u.dead && u.side === 1);
-export const housing = () => G.buildings.reduce((s, b) => s + (B[b.type].house ? B[b.type].house + (sk('bighouse') ? 4 : 0) : 0), 0);
+export const housing = () => G.buildings.reduce((s, b) => s + (B[b.type].house ? (b.type === 'house' ? HOUSE_LV[(b.lv || 1) - 1].room : B[b.type].house) + (sk('bighouse') ? 4 : 0) : 0), 0);
 
 // passability. How walls work:
 //  - Walls block everyone on the ground: Danes, peasants and troops alike.
 //  - Gates: your people walk through, Danes have to smash them (rams are best at it).
 //  - Troops climb up onto the wall-walk only at a gate or a tower (the stairs), then walk along the top.
 //  - Danes never climb. They hack through the cheapest bit of wall or gate between them and the Hall.
-function groundCost(i) { const m = G.map, t = m.ter[i]; return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1; }
+function groundCost(i) { const m = G.map, t = m.ter[i]; return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : t === T.PAVE ? 0.75 : 1; }
 function costFolk(i) { // peasants: the ground and gates only
   const m = G.map; if (m.ter[i] === T.WATER || m.rock[i]) return Infinity;
   const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return Infinity;
@@ -430,7 +491,7 @@ function costDane(i) {
   const m = G.map, t = m.ter[i]; if (t === T.WATER || m.rock[i]) return Infinity;
   const s = m.struct[i]; if (s >= 0) { const b = G.bmap.get(s); const d = B[b.type]; if (b.dane) return (d.wall || d.tower) ? Infinity : 1.2; // their own camp wall: out through the gate
     if (d.walk && !d.wall) return 1.3; return 1 + b.hp / 22; }
-  return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD ? 0.85 : 1;
+  return m.tree[i] ? 1.4 : t === T.MARSH ? 1.8 : t === T.ROAD || t === T.PAVE ? 0.85 : 1;
 }
 export function pathFor(u, tx, ty) {
   if (u.side === 1) return astar(G.map, u.x, u.y, tx, ty, costDane);
@@ -533,7 +594,7 @@ export function trade(res, n, buy) {
   if (!G.buildings.some(b => b.type === 'market')) return { ok: false, why: 'Build a Market first' };
   const [bp, sp] = MARKET[res];
   if (buy) { if (G.res.silver < bp * n) return { ok: false, why: 'Not enough silver' }; G.res.silver -= bp * n; G.res[res] += n; }
-  else { if (G.res[res] < n) return { ok: false, why: 'Not enough ' + res }; G.res[res] -= n; G.res.silver += Math.floor(sp * n * (sk('prices') ? 1.25 : 1)); }
+  else { if (G.res[res] < n) return { ok: false, why: 'Not enough ' + res }; G.res[res] -= n; G.res.silver += Math.floor(sp * n * (sk('prices') ? 1.25 : 1) * fameSell()); }
   return { ok: true };
 }
 
@@ -609,7 +670,7 @@ function endRaid() {
 
 // ---------------------------------------------------------------- monthly economy
 function monthTick() {
-  G.month++;
+  G.month++; fameMonth();
   const pop = peasants().length;
   let rIdx = G.ration; const need = pop * RATIONS[rIdx].eat;
   if (G.res.food < need) { // not enough bread: drop to the ration we can afford
@@ -644,7 +705,7 @@ function monthTick() {
     if (greatDone('minster')) { minBonus = 4 + (greatUp('minster', 'bells') ? 1 : 0);
       const l = 40 * greatQ('minster') * (greatUp('minster', 'scriptorium') ? 1.5 : 1) * greatMult() * (techOn('school') ? 2 : 1); addLearning(l); G.learnMonth += l; emit('learned', l); }
     if (greatUp('meadhall', 'mint')) { const coin = Math.round(3 * (pop + troops().length) * greatQ('meadhall')); G.res.silver += coin; G.mintMonth = coin; }
-    if (greatDone('meadhall')) { let got = 0; const keep = G.offCfg?.keep ?? 500; const share = greatUp('meadhall', 'wharf') ? 0.4 : 0.25, price = 1.5 * greatQ('meadhall');
+    if (greatDone('meadhall')) { let got = 0; const keep = G.offCfg?.keep ?? 500; const share = greatUp('meadhall', 'wharf') ? 0.4 : 0.25, price = 1.5 * greatQ('meadhall') * fameSell();
       for (const [k, [, sp]] of Object.entries(MARKET)) { if (['spears', 'bows', 'swords'].includes(k)) continue;
         const floor = k === 'food' ? Math.max(keep, (pop + troops().length) * 8) : keep; const n = Math.floor(((G.res[k] || 0) - floor) * share);
         if (n > 0) { G.res[k] -= n; got += Math.floor(n * sp * price); } }
@@ -709,7 +770,7 @@ function sub(dt) {
   for (const u of G.units) unitStep(u, dt);
   for (const s of G.ships) shipStep(s, dt);
   shotsStep(dt);
-  greatTick(dt);
+  greatTick(dt); townTick(dt);
   fxStep(dt);
   // cleanup corpses
   for (let i = G.units.length - 1; i >= 0; i--) { const u = G.units[i]; if (u.dead && (u.deadT += dt) > 8) { G.units.splice(i, 1); G.umap.delete(u.id); } }
@@ -734,7 +795,7 @@ function population(dt) {
   const ps = peasants(); const cap = housing(); const cf = G.buildings.find(b => b.type === 'campfire'); if (!cf) return;
   if (G.popularity >= 50 && ps.length < cap) {
     G.arriveT += dt;
-    const every = Math.max(2, 7 - (G.popularity - 50) / 9) / (sk('boom') ? 2 : 1);
+    const every = Math.max(2, 7 - (G.popularity - 50) / 9) / (sk('boom') ? 2 : 1) / ((G.fameLv || 0) >= 1 ? 1.25 : 1);
     if (G.arriveT > every) {
       G.arriveT = 0;
       const e = G.map.entries[(Math.random() * G.map.entries.length) | 0] || [cf.x, cf.y + 6];
@@ -774,7 +835,7 @@ function moveAlong(u, dt) {
   if (!u.path.length) return false;
   const d = U[u.kind]; let sp = d.speed; if (u.role === 'troop' && techOn('horses')) sp *= 1.3; if (u.role === 'troop' && sk('ride')) sp *= 1.25; if (u.side === 0 && u.role !== 'troop' && sk('fastfeet')) sp *= 1.25;
   const t = G.map.ter[idx(Math.min(G.W - 1, u.x | 0), Math.min(G.H - 1, u.y | 0))];
-  if (t === T.MARSH) sp *= 0.6; else if (t === T.ROAD) sp *= 1.15;
+  if (t === T.MARSH) sp *= 0.6; else if (t === T.ROAD) sp *= 1.15; else if (t === T.PAVE) sp *= u.side === 0 ? 1.3 : 1.15;
   const [px, py] = u.path[0]; const dx = px - u.x, dy = py - u.y, dist = Math.hypot(dx, dy);
   const st = sp * dt;
   if (dist <= st) { u.x = px; u.y = py; u.path.shift(); }
@@ -1552,7 +1613,7 @@ export function snapshot() {
   return JSON.stringify({
     v: 1, opt: { ...G.opt, map: undefined, setup: undefined, scen: undefined },
     mode: G.mode, burh: G.burh, time: G.time, month: G.month, monthT: G.monthT, year: G.year,
-    alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault, nextFeast: G.nextFeast,
+    alfredLeft: G.alfredBack ? Math.max(1, G.alfredBack - G.time) : 0, smithDefault: G.smithDefault, nextFeast: G.nextFeast, fameBest: G.fameBest, nextGift: G.nextGift,
     res: G.res, popularity: G.popularity, ration: G.ration, tax: G.tax, popLog: G.popLog, raid: G.raid, stats: G.stats, nextId: G.nextId, lv: G.lv, claim: G.claim, off: G.off, offCfg: G.offCfg,
     ter: Array.from(m.ter).join(''), tree: Array.from(m.tree).join(''), rock: Array.from(m.rock).join(''),
     buildings: G.buildings.map(b => ({ ...b, worker: null })),
@@ -1575,7 +1636,7 @@ export function restore(str) {
   G.lv = s.lv || {}; if (s.claim) G.claim = s.claim; G.off = s.off || {}; G.offCfg = s.offCfg || { keep: 500, army: 20 };
   // Danes aren't saved, so a raid in progress comes back as a warning: same raid, next month (no free re-roll)
   if (G.raid.state === 'active') { G.raid.state = 'warned'; G.raid.nextMonth = G.month + 1; }
-  if (s.smithDefault) G.smithDefault = s.smithDefault; G.nextFeast = s.nextFeast || 0;
+  if (s.smithDefault) G.smithDefault = s.smithDefault; G.nextFeast = s.nextFeast || 0; G.fameBest = s.fameBest || 0; G.nextGift = s.nextGift || 0; G.fameT = 0;
   for (const b of s.buildings) { const nb = { ...b, worker: null, crew: b.crew ? [] : undefined }; G.buildings.push(nb); G.bmap.set(nb.id, nb);
     for (let j = 0; j < nb.h; j++) for (let i = 0; i < nb.w; i++) m.struct[idx(nb.x + i, nb.y + j)] = nb.id; }
   for (const u of s.units) { const nu = spawnUnit(u.kind, u.x, u.y); G.umap.delete(nu.id); nu.id = u.id; G.umap.set(nu.id, nu); nu.hp = u.hp; nu.role = u.role;

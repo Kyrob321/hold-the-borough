@@ -1,8 +1,8 @@
 // HUD, build dock, info panels and dialogs.
-import { G, on, emit, toast, afford, costText, payStage, stageCost, greatProgress, STAGES, feasting, startUpgrade, hireMaster, crewOf, delivered, working, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank } from './game.js';
+import { G, on, emit, toast, afford, costText, payStage, stageCost, greatProgress, STAGES, feasting, startUpgrade, hireMaster, crewOf, delivered, working, demolish, recruit, setRation, setTax, trade, payDanegeld, geltCost, peasants, troops, housing, orderStop, SMITH, isDefense, lvOf, upgradeLadder, claimLand, canClaim, hireOfficial, fireOfficial, promoteLeader, rethinkLeader, bCost, claimPrice, accuse, lrank, fameParts } from './game.js';
 import { GENERAL, LEADERS, lead, rankName, nextCost, points, canLearn, learn as learnSkill, rethinkCost, TOP } from './leaders.js';
 import { K, save, accrue, tributeRate, takeTreasury, TECHS, OFFICIALS, has as techHas, buyTech, buyGreat, greatCost } from './kingdom.js';
-import { B, U, RES, CATS, CREW, MASTERS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND } from './data.js';
+import { B, U, RES, CATS, CREW, MASTERS, RATIONS, TAXES, MONTHS, MONTH_SECS, MARKET, FACTS, fmt, LADDERS, ladderOf, ladderMult, ladderCost, stepName, claimCost, LAND, FAME, HOUSE_LV } from './data.js';
 import { thumb, has } from './assets.js';
 import { view, cam, centerOn, clampCam, drawMinimap, minimapToWorld, toScreen } from './render.js';
 import { setTool, tool, place, cancelPlan } from './input.js';
@@ -35,6 +35,7 @@ export function initUI() {
   $('menuBtn').onclick = () => hooks.menu && hooks.menu();
   $('helpBtn').onclick = () => hooks.help && hooks.help();
   $('popBtn').onclick = () => openReeve();
+  $('fameBtn').onclick = () => openFame();
   $('reeveBtn').onclick = () => openReeve();
   $('improveBtn').onclick = () => openImprove();
   $('troopsBtn').onclick = () => {
@@ -83,15 +84,15 @@ function setSpeed(s) {
 export { setSpeed };
 
 function buildCards() {
-  if (curCat === 'great' && G.mode !== 'endless') curCat = 'industry';
-  document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('on', t.dataset.cat === curCat); if (t.dataset.cat === 'great') t.hidden = G.mode !== 'endless'; });
+  if ((curCat === 'great' || curCat === 'decor') && G.mode !== 'endless') curCat = 'industry';
+  document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('on', t.dataset.cat === curCat); if (t.dataset.cat === 'great' || t.dataset.cat === 'decor') t.hidden = G.mode !== 'endless'; });
   const cards = $('cards'); cards.innerHTML = '';
   for (const [id, d] of Object.entries(B)) {
     if (d.cat !== curCat) continue;
     const spr = d.wall ? (d.wall === 'pal' ? 'w_pal_10' : 'w_stone_10') : d.gate ? `g_${d.gate}_x` : d.sprite;
     const c = h('button', { class: 'card' + (tool.kind === 'build' && tool.type === id ? ' on' : '') + (afford(bCost(id)) ? '' : ' cant'), 'data-b': id,
       onclick: () => { sfx('click'); if (tool.kind === 'build' && tool.type === id) setTool(null); else { setTool('build', id); showBuildInfo(id); } } },
-      thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, d.great && G.buildings.some(x => x.type === id) ? (G.buildings.some(x => x.type === id && x.done) ? '✓ Built' : '🔨 Being built') : (d.great ? 'Stage 1: ' : '') + costText(bCost(id))));
+      d.ground ? groundThumb(d.ground, 54) : thumb(spr, 54, 2), h('b', {}, d.name), h('small', {}, d.great && G.buildings.some(x => x.type === id) ? (G.buildings.some(x => x.type === id && x.done) ? '✓ Built' : '🔨 Being built') : (d.great ? 'Stage 1: ' : '') + costText(bCost(id))));
     cards.append(c);
   }
   if (curCat === 'army') {
@@ -149,6 +150,7 @@ export function updateUI(dt) {
     lastRes[r.id] = v;
   }
   $('popVal').textContent = Math.round(G.popularity);
+  $('fameBtn').hidden = G.mode !== 'endless'; $('fameVal').textContent = Math.round(G.fame || 0);
   $('improveBtn').hidden = G.mode !== 'endless';
   const war = G.mode === 'conquest'; // attacking a Danish camp: no town to run
   for (const id of ['dock', 'reeveBtn', 'demoBtn', 'popBtn', 'peopleChip', 'resbar']) $(id).hidden = war;
@@ -188,10 +190,18 @@ function panel(...kids) {
   const el = $('info'); el.innerHTML = ''; el.hidden = false; el.classList.remove('hint');
   el.append(h('button', { class: 'close', onclick: () => { G.sel.clear(); view.selB = null; el.hidden = true; emit('select'); } }, '✕'), ...kids.filter(k => k != null && k !== false));
 }
+function groundThumb(kind, size) { // a little patch of path or paving for the Decor cards
+  const c = document.createElement('canvas'); const dpr = Math.min(2, window.devicePixelRatio || 1); c.width = c.height = size * dpr; c.style.width = c.style.height = size + 'px';
+  const x = c.getContext('2d'); x.scale(dpr, dpr); const col = kind === 'pave' ? ['#a7a194', '#928c80'] : ['#a3855b', '#917550'];
+  for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const cx = size / 2 + (i - j) * 12, cy = size / 2 - 6 + (i + j) * 6;
+    x.fillStyle = col[(i + j) % 2]; x.beginPath(); x.moveTo(cx, cy - 6); x.lineTo(cx + 12, cy); x.lineTo(cx, cy + 6); x.lineTo(cx - 12, cy); x.closePath(); x.fill();
+    if (kind === 'pave') { x.strokeStyle = 'rgba(70,66,58,.5)'; x.lineWidth = 0.7; x.stroke(); } }
+  return c;
+}
 function showBuildInfo(id) {
   const d = B[id];
   panel(h('h3', {}, d.name), h('p', {}, d.desc), h('p', {}, h('b', {}, 'Cost: '), costText(bCost(id))),
-    h('p', {}, h('i', {}, d.drag ? 'Drag to draw a wall plan. Drag again from its end to add a corner. Then ✓ Build, or ✕ to throw it away.' + (d.wall === 'stone' ? ' Drawing over a palisade upgrades it to stone.' : '') : (matchMedia('(pointer: coarse)').matches ? 'Tap the map to place it, then tap again (or ✓) to build.' : 'Click the map to build. Esc to stop.'))));
+    h('p', {}, h('i', {}, d.drag ? (d.ground ? 'Drag to draw where it goes. Then ✓ Build, or ✕ to throw it away.' : 'Drag to draw a wall plan. Drag again from its end to add a corner. Then ✓ Build, or ✕ to throw it away.' + (d.wall === 'stone' ? ' Drawing over a palisade upgrades it to stone.' : '')) : (matchMedia('(pointer: coarse)').matches ? 'Tap the map to place it, then tap again (or ✓) to build.' : 'Click the map to build. Esc to stop.'))));
   $('info').classList.add('hint'); // build hints never block clicks on the map
 }
 function refreshInfo(soft) {
@@ -243,7 +253,11 @@ function showBInfo(b) {
     return panel(...kids);
   }
   kids.push(h('div', { class: 'hp' }, h('i', { style: `width:${b.hp / b.maxhp * 100}%` })));
-  kids.push(h('p', {}, d.desc));
+  kids.push(h('p', {}, b.type === 'house' ? `Room for ${HOUSE_LV[(b.lv || 1) - 1].room} people.` : d.desc));
+  if (b.type === 'house') { const lv = b.lv || 1;
+    kids.push(h('p', {}, h('b', {}, HOUSE_LV[lv - 1].name), lv > 1 ? ` · +${HOUSE_LV[lv - 1].fame} ⭐ fame` : ''),
+      h('p', {}, h('small', {}, lv === 1 ? 'Happy folk (60+) do up their homes, sooner beside a path or a decoration, or once the burh is known in the shire (⭐ 40).'
+        : lv === 2 ? "To become a Thegn's House: 70+ happiness, ⭐ 120 fame, paving right outside and a decoration within 5 tiles." : 'The finest house in the burh! If folk get miserable (under 35) houses fall into disrepair.'))); }
   if (d.great) { // built in stages by a crew: progress, materials, crew, master, next stage, upgrades
     const crew = crewOf(b), haul = crew.filter(u => u.job && (u.job.s === 'toPile' || u.job.s === 'haul')).length, bld = crew.filter(u => u.job?.s === 'work').length;
     const crewLine = () => h('p', {}, h('b', {}, 'Crew: '), `${crew.length} of ${CREW}` + (crew.length ? ` (${haul} hauling, ${bld} building)` : ' (waiting for idle peasants at the campfire)') + (b.master ? ` + ${MASTERS[b.master].icon} ${MASTERS[b.master].name}` : ''));
@@ -310,6 +324,18 @@ export function closeModal() {
   const f = modalOnClose; modalOnClose = null; emit('modal', false); if (f) f();
 }
 
+export function openFame() { // ⭐ Town fame: what it's made of, the levels and their rewards
+  sfx('click'); const p = fameParts(), f = Math.round(G.fame || 0), lv = G.fameLv || 0, next = FAME[lv + 1];
+  const row = (k, v) => h('div', { class: 'row fame' }, h('span', {}, k), h('b', {}, '+' + v));
+  openModal(h('h2', {}, `⭐ Town fame: ${f}`), h('p', {}, h('b', {}, `"${FAME[lv].name}"`), next ? ` · ${next.at - f} more for "${next.name}"` : ' · the highest there is!'),
+    next ? h('div', { class: 'fameBar' }, h('i', { style: `width:${Math.min(100, (f - FAME[lv].at) / (next.at - FAME[lv].at) * 100)}%` })) : null,
+    h('h3', {}, 'Where it comes from'),
+    row('🗿 Decorations (more of the same count less)', p.decor), row('🧱 Paved streets (1 a tile, then 1 per 4 after 60)', p.streets), row('🏠 Done-up houses', p.houses), row('🏛 Finished great buildings and upgrades', p.great), row('♥ Happy folk (65+ / 80+)', p.happy),
+    h('h3', {}, 'Rewards'),
+    ...FAME.slice(1).map((x, i) => h('div', { class: 'upg' + (lv >= i + 1 ? ' got' : '') }, h('span', {}, h('b', {}, `${x.at}: ${x.name}`), h('small', {}, ' ' + x.reward)), h('b', {}, lv >= i + 1 ? '✓' : '🔒'))),
+    G.pilgrims ? h('p', {}, h('small', {}, `Last month pilgrims and visitors paid ${fmt(G.pilgrims)} silver.`)) : null,
+    h('p', {}, h('small', {}, 'Houses grow finer by themselves when folk are happy (60+), and faster beside paths, paving and decorations. Thegns\' houses need fame 120, paving right outside, a decoration nearby and 70+ happiness.')));
+}
 export function openReeve() {
   sfx('click'); G._reeveOpened = true;
   const pop = peasants().length;

@@ -14,7 +14,7 @@ import { armySources, takeArmy, finishConquest, returnLostMarch, noteAlive, conq
 import { U } from './data.js';
 import { campPower, campLoot } from './kingdom.js';
 
-const VERSION = '2.5.1';
+const VERSION = '2.6';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 
@@ -307,6 +307,8 @@ function wireEvents() {
   on('bell', () => { if (!G.attract) sfx('bell'); });
   on('feast', () => sfx('cheer'));
   on('greatDone', () => { sfx('victory'); sfx('cheer'); });
+  on('fame', (lv) => { sfx('victory'); if (lv >= 5 && G.mode === 'endless') { const n = net(); const rec = n.held[G.burh] ||= { raids: 0 }; if (!rec.legend) { rec.legend = 1; save(); } } });
+  on('gift', () => sfx('coins'));
   on('deliver', () => sfx('deliver'));
   on('removed', (b) => { if (b.hp <= 0) { cam.shake = 0.6; sfx('smash'); } invalidateTerrain(); });
   on('terrain', () => invalidateTerrain());

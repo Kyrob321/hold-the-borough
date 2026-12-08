@@ -241,3 +241,8 @@ h3.sub { margin: 10px 0 2px; font-family: 'Pirata One', serif; font-weight: 400;
 @media (max-width: 480px) { .pick { gap: 4px; flex-wrap: wrap; } .pick > span { min-width: 100%; } .pick > .btn.step { flex: 1; } }
 label.pick { font-size: 14px; margin: 6px 0; } label.pick.off { opacity: .55; }
 .odds.good { color: #3c7a24; } .odds.warn { color: #a8701a; } .odds.bad { color: #b8392b; }
+
+.row.fame { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dotted rgba(0,0,0,.15); }
+#fameBtn span { font-size: 13px; }
+#modal .fameBar { height: 10px; margin: 4px 0 8px; background: rgba(0,0,0,.2); border-radius: 5px; overflow: hidden; } #modal .fameBar i { display: block; height: 100%; background: #d9a531; }
+#modal .upg { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 4px 0; border-top: 1px solid rgba(0,0,0,.08); } #modal .upg span { flex: 1; } #modal .upg small { display: block; opacity: .8; } #modal .upg.got { opacity: .75; }

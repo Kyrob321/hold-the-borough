@@ -163,7 +163,7 @@ export function buyGreat() {
 export const reignDone = () => reign().burhs.every(b => K.n.held[b.id]?.done);
 export function renownGain() {
   const r = reign(); let g = 0;
-  for (const b of [...r.burhs, ...r.camps]) { const h = K.n.held[b.id]; if (h) g += (h.done ? 5 : 0) + (h.raids || 0); }
+  for (const b of [...r.burhs, ...r.camps]) { const h = K.n.held[b.id]; if (h) g += (h.done ? 5 : 0) + (h.raids || 0) + (h.legend ? 5 : 0); }
   return Math.round(g * (has('chronicle') ? 1.5 : 1));
 }
 export function passCrown() {
