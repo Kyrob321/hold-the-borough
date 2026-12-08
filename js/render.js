@@ -142,7 +142,7 @@ export function render(t) {
     else if (e.f === 'u') drawUnit(c, e.u, t);
     else if (e.f === 'ship') { const s = e.s; const [sx, sy] = toScreen(s.x, s.y, Math.sin(t * 2 + s.id) * 0.04);
       c.fillStyle = 'rgba(20,40,60,.25)'; c.beginPath(); c.ellipse(sx, sy + 4 * z, 60 * z, 22 * z, 0, 0, 7); c.fill();
-      draw(c, 's_longship_' + s.face, sx, sy, z, s.flip); }
+      draw(c, 's_longship_' + s.face, sx, sy, z, s.flip); if (s.burn) drawShipFire(c, s, t); }
     else if (e.f === 'fx') {
       const f = e.fx; const [sx, sy] = toScreen(f.x, f.y);
       if (f.k === 'ruin') draw(c, 'b_ruin', sx, sy, z * Math.min(1.4, Math.max(f.w, f.h) / 1.4), false, Math.min(1, (f.ttl - f.t) / 4));
@@ -210,6 +210,18 @@ function drawBuilding(c, b, t) {
     }
   }
 }
+function drawShipFire(c, s, t) { // a longship set alight by the keep's fire arrows: big flames up the sail, black smoke
+  const z = cam.z;
+  for (let k = 0; k < 7; k++) {
+    const o = (k - 3) * 0.28, fl = Math.sin(t * 13 + k * 1.7) * 0.5 + 0.5;
+    const [px, py] = toScreen(s.x + o, s.y - o * 0.3, 0.5 + (k % 3) * 0.6);
+    c.fillStyle = `rgba(255,${110 + fl * 90 | 0},30,.9)`;
+    c.beginPath(); c.moveTo(px - 14 * z, py); c.quadraticCurveTo(px, py - (48 + fl * 30) * z, px + 14 * z, py); c.fill();
+    c.fillStyle = `rgba(255,230,120,${0.6 * fl})`; c.beginPath(); c.moveTo(px - 6 * z, py); c.quadraticCurveTo(px, py - (24 + fl * 14) * z, px + 6 * z, py); c.fill();
+    const ph = (t * 0.5 + k / 7) % 1; const [qx, qy] = toScreen(s.x + o + ph * 0.8, s.y - ph * 0.4, 2.2 + ph * 3.5);
+    c.fillStyle = `rgba(40,35,30,${0.45 * (1 - ph)})`; c.beginPath(); c.arc(qx, qy, (6 + ph * 14) * z, 0, 7); c.fill();
+  }
+}
 function drawFire(c, b, t) {
   const z = cam.z;
   for (let k = 0; k < 6; k++) {
@@ -258,6 +270,7 @@ function drawShots(c) {
     const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1;
     c.strokeStyle = '#2b1d14'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(ax - dx / l * 7 * cam.z, ay - dy / l * 7 * cam.z); c.lineTo(ax, ay); c.stroke();
     c.fillStyle = '#eee'; c.fillRect(ax - dx / l * 7 * cam.z - 1, ay - dy / l * 7 * cam.z - 1, 2, 2);
+    if (s.fire) { c.fillStyle = 'rgba(255,150,40,.95)'; c.beginPath(); c.arc(ax, ay, 2.6 * cam.z + 1, 0, 7); c.fill(); }
   }
 }
 function drawFx(c, t) {

@@ -334,6 +334,9 @@ function greatTick(dt) {
     if (b.type === 'keep' && (b.shotT = (b.shotT || 0) - dt) <= 0) { b.shotT = b.up?.loft ? 0.6 : 1.2;
       let best = null, bd = b.up?.curtain ? 12 : 9; for (const o of G.units) { if (o.dead || o.side !== 1 || o.fleeing) continue; const d = Math.hypot(o.x - cx, o.y - cy); if (d < bd) { bd = d; best = o; } }
       if (best) { G.shots.push({ x: cx, y: cy, z: 3.6, tx: best.x, ty: best.y, tz: best.z + 0.4, t: 0, dur: 0.25 + bd * 0.09, target: best.id, att: null, dmg: 14 * (b.mb ? 1.1 : 1), side: 0 }); emit('swing', { kind: 'archer' }); } }
+    if (b.type === 'keep' && b.up?.curtain && (b.fireT = (b.fireT || 0) - dt) <= 0) { b.fireT = b.up?.loft ? 0.8 : 1.5; // fire arrows at longships
+      let sh = null, sd = 12; for (const s of G.ships) { if (s.state === 'leave' || s.hp <= 0) continue; const d = Math.hypot(s.x - cx, s.y - cy); if (d < sd) { sd = d; sh = s; } }
+      if (sh) { G.shots.push({ x: cx, y: cy, z: 3.6, tx: sh.x, ty: sh.y, tz: 0.6, t: 0, dur: 0.3 + sd * 0.09, ship: sh.id, fire: true, side: 0 }); emit('swing', { kind: 'archer' }); } }
     if (b.type === 'keep' || b.type === 'minster') { const r = b.type === 'keep' ? 3 : 6;
       for (const u of G.units) if (!u.dead && u.side === 0 && u.role === 'troop' && u.hp < u.maxhp && u.state !== 'fight' && Math.hypot(u.x - cx, u.y - cy) < r) u.hp = Math.min(u.maxhp, u.hp + u.maxhp * 0.03 * dt * (b.mb ? 1.1 : 1)); }
     if (b.type === 'royalhall' && Math.random() < dt * (feasting() ? 3 : 0.8)) G.fx.push({ k: 'smoke', x: cx + 0.6, y: cy, z: 3.9, t: 0, ttl: 4 });
@@ -850,6 +853,7 @@ function shotsStep(dt) {
     const s = G.shots[i]; s.t += dt;
     if (s.t >= s.dur) {
       G.shots.splice(i, 1);
+      if (s.ship) { const sh = G.ships.find(x => x.id === s.ship); if (sh && sh.state !== 'leave') { sh.burn = true; sh.hp -= 100; } else G.fx.push({ k: 'splash', x: s.tx, y: s.ty, t: 0, ttl: 0.6 }); continue; }
       const tg = G.umap.get(s.target), at = G.umap.get(s.att);
       if (tg && !tg.dead && !s.miss && Math.hypot(tg.x - s.tx, tg.y - s.ty) < 1.2) hitUnit(at || { side: s.side, x: s.x, y: s.y }, tg, s.dmg);
       else G.fx.push({ k: 'arrow', x: s.tx + (Math.random() - 0.5) * 0.5, y: s.ty + (Math.random() - 0.5) * 0.5, t: 0, ttl: 4 });
@@ -1509,6 +1513,12 @@ function campDaneStep(u, dt) {
 }
 function shipStep(s, dt) {
   s.t += dt;
+  if (s.burn && s.state !== 'leave' && (s.hp -= 100 * dt) <= 0) { // burned by the keep's fire arrows: it sinks, and the Danes still aboard swim home
+    const n = s.cargo.filter(k => k !== 'guthrum').length; s.cargo = s.cargo.filter(k => k === 'guthrum'); s.burn = false;
+    for (let i = 0; i < 5; i++) G.fx.push({ k: 'splash', x: s.x + (Math.random() - 0.5) * 1.5, y: s.y + (Math.random() - 0.5) * 1.5, t: -i * 0.15, ttl: 0.6 });
+    G.stats.sunk = (G.stats.sunk || 0) + 1;
+    toast(`🔥 The Keep's fire arrows set a longship alight!${n ? ` ${n} soggy Danes swim home.` : ''}`, 'good', 6); emit('sunk', s);
+    if (!s.cargo.length) { G.ships.splice(G.ships.indexOf(s), 1); return; } }
   if (s.state === 'row') {
     const p = s.path[s.pi]; if (!p) { s.state = 'unload'; s.t = 0; return; }
     const dx = p[0] - s.x, dy = p[1] - s.y, dist = Math.hypot(dx, dy), st = 2.2 * dt;

@@ -2,7 +2,7 @@
 export const TW = 64, TH = 32;          // tile diamond at zoom 1 (CSS px)
 export const ZPX = 39.2;                // screen px per 1 unit of height at zoom 1
 export const MONTH_SECS = 30;
-export const GREAT_MONTHS = 2;         // game months of building per great-building stage with a busy crew (my pick)
+export const GREAT_MONTHS = 3;         // game months per great-building stage (and per upgrade) with a full crew; Kyle: keep it realistic
 export const CREW = 8;                 // most peasants on one great building's crew (haulers + builders)
 export const MASTERS = {               // master craftsmen you can hire to join a crew (my pick on cost)
   mason:     { name: 'Master Mason', icon: '🪨', cost: { silver: 2500 }, for: ['minster', 'keep'] },
@@ -89,7 +89,7 @@ export const B = {
                 stages: [{ stone: 800, wood: 300 }, { stone: 2000 }, { stone: 3000, silver: 1500 }],
                 cost: { stone: 800, wood: 300 },
                 ups: [{ id: 'loft', name: 'Archer loft', icon: '🏹', cost: { wood: 1500, stone: 800 }, desc: 'A timber fighting gallery on top: the keep shoots twice as fast.' },
-                      { id: 'curtain', name: 'Curtain wall', icon: '🛡', cost: { stone: 3000, silver: 1000 }, desc: 'A stone wall round its foot: +50% hit points, and its archers reach 12 tiles instead of 9.' }],
+                      { id: 'curtain', name: 'Curtain wall', icon: '🛡', cost: { stone: 3000, silver: 1000 }, desc: 'A stone wall round its foot: +50% hit points, its archers reach 12 tiles instead of 9, and they shoot fire arrows at longships on the river.' }],
                 desc: 'A huge stone stronghold. When finished: its own archers shoot any Dane in range, soldiers on it or beside it heal, and troops can stand on top (they shoot far and are hard to hit).',
                 fact: 'The Burghal Hidage, a list from about 914, says how many men each burh needed: four men for every pole (about 5 m) of wall.' },
   // scenario-only

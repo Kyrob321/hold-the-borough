@@ -86,7 +86,7 @@ export const PAGES = () => [
     'Your War Leader helps on the attack too: idle men join in on whatever the army is breaking, and once the Danes are dead he sends them at the wall to break in. Shield Leader: wounded men heal between fights. Captain: stragglers rejoin the army. Thegn: badly wounded men fall back to your camp. Ealdorman: he hunts down the last Danes.' ] },
   { t: 'Great buildings', s: 'b_minster', p: [
     'Rich burhs can raise great buildings (Build → 🏛 Great tab, endless burhs only). Each burh can have one of each.',
-    'You pay for stage 1 and place it. Then a crew of up to 8 peasants turns up (2 always stay free for other jobs). It rises in 3 stages. Each new stage needs its materials first: tap the building to pay, or leave "pay by itself" ticked.',
+    'You pay for stage 1 and place it. Then a crew of up to 8 peasants turns up (2 always stay free for other jobs). It rises in 3 stages of about 3 months each. Each new stage needs its materials first: tap the building to pay, or leave "pay by itself" ticked.',
     'Haulers carry the wood, stone and ale from your Stockpile to the site, and the rest build. No Stockpile, no hauling! The builders can only build as far as the materials that have arrived. More peasants = faster.',
     'A Master Builder of Wright rank or higher makes the crew 50% faster, and his Quick hands skill adds another 25%.',
     'While it is going up, hire a master craftsman (tap the building): a 🪨 Master Mason for the Minster or Keep, or a 🪚 Master Carpenter for the Halls. He works like 3 men, and a master-built building is 10% better at its job and 25% tougher.',
@@ -96,7 +96,7 @@ export const PAGES = () => [
     '🏰 Stone Keep: its archers shoot any Dane within 9 tiles, soldiers on or beside it heal, and troops can stand on top.',
     'Until it is finished it does nothing, and it is weaker. If the Danes burn it, you lose what you paid.',
     'The Danes want them! When a raid is coming, the warning says which great building they are after, and they head straight for it. Guard it well.',
-    'Once it is finished, tap it to build 2 upgrades each (the crew comes back to build them): Scriptorium and Bells for the Minster, Tapestries and Wine cellar for the Royal Hall, a Mint and a Wharf for the Mead Hall, a Hoarding loft and a Curtain wall for the Keep.',
+    'Once it is finished, tap it to build 2 upgrades each (the crew comes back to build them): Scriptorium and Bells for the Minster, Tapestries and Wine cellar for the Royal Hall, a Mint and a Wharf for the Mead Hall, a Hoarding loft and a Curtain wall for the Keep (its fire arrows can sink longships that row too close!).',
     'Great buildings come alive: monks walk around the Minster, traders shout at the market stalls, guards pace the top of the Keep, smoke rises from the Royal Hall and the Minster bells ring.' ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
