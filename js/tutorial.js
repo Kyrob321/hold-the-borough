@@ -117,9 +117,9 @@ export const PAGES = () => [
     'A blue ring of shields at their feet shows who is in the wall. Tap 🛡 Break the shield wall to march at full speed again.' ] },
   { t: 'Heroes', s: 'u_odda_se_idle0', p: [
     'In endless burhs, real heroes of the time hear of your burh and come to fight for it as it survives raids. Each joins once, and if one falls they are carried off and come back after a minute and a half.',
-    '★ Odda of Devon (after 2 raids): troops near him hit 20% harder and slowly heal. In 878 he beat a Danish army at Cynuit and captured their raven banner.',
-    "★ Æthelred of Mercia (after 4 raids): in a raid, he calls idle peasants near him to grab a spear and fight, up to 6 at a time. They go back to work when the raid is over. He was Alfred's son-in-law and Lord of the Mercians.",
-    "★ Æthelflæd (after 6 raids): walls, gates and towers near her repair themselves, even in the middle of a fight. Alfred's eldest daughter, she later ruled Mercia herself and built a whole ring of burhs." ] },
+    '★ Odda of Devon (after 3 raids): troops near him hit 20% harder and slowly heal. In 878 he beat a Danish army at Cynuit and captured their raven banner.',
+    "★ Æthelred of Mercia (after 6 raids): in a raid, he calls idle peasants near him to grab a spear and fight, up to 6 at a time. They go back to work when the raid is over. He was Alfred's son-in-law and Lord of the Mercians.",
+    "★ Æthelflæd (after 10 raids): walls, gates and towers near her repair themselves, even in the middle of a fight. Alfred's eldest daughter, she later ruled Mercia herself and built a whole ring of burhs." ] },
   { t: 'Passing the crown', s: 'u_alfred_se_idle0', p: [
     'Once every burh on the map is held, you can pass the crown from the burh map. Alfred is laid to rest and his heir takes over: Edward the Elder, then Æthelflæd, then Æthelstan... each in new land further north.',
     'You earn Renown for every burh and raid you held. Each point of Renown adds 10% to everything your burhs make and to their taxes, for ever. You keep your learning, treasury and tribute; the old burhs keep paying.',

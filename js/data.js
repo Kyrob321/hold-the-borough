@@ -155,7 +155,7 @@ export const RAISE = {
   hearth: { from: ['spearman', 'thegn'], cost: { silver: 300, swords: 1 } },
   rider:  { from: ['thegn'], cost: { silver: 250 } },
 };
-export const HEROES = [{ id: 'odda', raids: 2 }, { id: 'aethelred', raids: 4 }, { id: 'aethelflaed', raids: 6 }];
+export const HEROES = [{ id: 'odda', raids: 3 }, { id: 'aethelred', raids: 6 }, { id: 'aethelflaed', raids: 10 }];
 export const HERO_BACK = 90; // seconds a fallen hero needs to get better
 export const LEVY_MAX = 6;
 export const U = {
