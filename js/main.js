@@ -14,7 +14,7 @@ import { armySources, takeArmy, finishConquest, returnLostMarch, noteAlive, conq
 import { U } from './data.js';
 import { campPower, campLoot } from './kingdom.js';
 
-const VERSION = '2.7.1';
+const VERSION = '2.7.2';
 const net = () => K.n || load();   // the kingdom (kingdom.js): held burhs, treasury, learning, reign
 const saveNet = () => save();
 

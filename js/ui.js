@@ -46,8 +46,12 @@ export function initUI() {
   $('geltBtn').onclick = () => { const r = payDanegeld(); if (!r.ok) { toast(r.why, 'warn'); sfx('deny'); } else sfx('coins'); };
   $('modalX').onclick = () => { if (!modalLocked) closeModal(); };
   $('modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal' && !modalLocked) closeModal(); });
-  $('placeOk').onclick = () => { const g = view.ghost; if (g && !g.ok) { sfx('deny'); toast(g.why || "Can't build there", 'warn', 4); return; } place(); };
-  $('placeCancel').onclick = () => { if (view.ghost && view.ghost.line) { cancelPlan(); sfx('click'); } else setTool(null); };
+  // ✓ / ✕ act on press, not on a full click: Safari sometimes loses the click right after a drag on the map
+  const pressBtn = (id, act) => { let downT = -1e9; const el = $(id);
+    el.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); e.stopPropagation(); downT = performance.now(); act(); });
+    el.onclick = () => { if (performance.now() - downT > 700) act(); }; }; // keyboard / anything that skipped pointerdown
+  pressBtn('placeOk', () => { const g = view.ghost; if (!g) { $('confirmPlace').hidden = true; return; } if (!g.ok) { sfx('deny'); toast(g.why || "Can't build there", 'warn', 4); return; } place(); });
+  pressBtn('placeCancel', () => { if (view.ghost && view.ghost.line) { cancelPlan(); sfx('click'); } else setTool(null); });
   // minimap
   const mini = $('mini');
   const miniGo = (e) => { const r = mini.getBoundingClientRect(); const [x, y] = minimapToWorld(mini, e.clientX - r.left, e.clientY - r.top); centerOn(x, y); clampCam(); };
@@ -121,7 +125,7 @@ function positionConfirm() {
   const [sx, sy] = end ? toScreen(end[0] + 0.5, end[1] + 1) : toScreen(g.x + d.w / 2, g.y + d.h);
   $('placeOk').textContent = g.line ? (g.remove ? `✓ Remove ${g.spent}` : `✓ Build ${g.spent}`) : '✓ Build here';
   $('placeCancel').title = g.line ? 'Throw away this plan' : 'Stop building';
-  el.style.left = Math.max(8, Math.min(cam.vw - 200, sx - 90)) + 'px'; const rb = $('raidBanner'), minTop = rb.hidden ? 90 : rb.getBoundingClientRect().bottom - $('app').getBoundingClientRect().top + 6; // stay clear of the raid banner
+  el.style.left = Math.max(8, Math.min(cam.vw - Math.max(200, el.offsetWidth + 72), sx - 90)) + 'px'; const rb = $('raidBanner'), minTop = rb.hidden ? 90 : rb.getBoundingClientRect().bottom - $('app').getBoundingClientRect().top + 6; // stay clear of the raid banner
   el.style.top = Math.max(minTop, Math.min(cam.vh - 220, sy + 14)) + 'px';
   el.style.position = 'absolute'; el.style.display = 'flex'; el.style.gap = '6px'; el.style.zIndex = 8;
   $('placeOk').classList.toggle('off', !g.ok); $('placeOk').title = g.why || ''; // never truly disabled: a tap explains why

@@ -11,6 +11,7 @@ const isTouch = () => matchMedia('(pointer: coarse)').matches;
 export function setTool(kind, type) {
   tool.kind = kind; tool.type = type || null; view.ghost = null; tool.pendingTouch = null;
   if (kind === 'build') { G.sel.clear(); view.selB = null; }
+  emit('ghost', null); // any plan on screen is gone, so its ✓ Build bar goes too
   emit('tool', tool);
 }
 
@@ -19,7 +20,7 @@ export function initInput(cv) {
   cv.addEventListener('pointerdown', down);
   cv.addEventListener('pointermove', move);
   cv.addEventListener('pointerup', up);
-  cv.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); gesture = null; view.box = null; });
+  cv.addEventListener('pointercancel', (e) => { try { cv.releasePointerCapture(e.pointerId); } catch (err) { /* gone */ } ptrs.delete(e.pointerId); gesture = null; view.box = null; });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('keydown', key);
@@ -90,6 +91,8 @@ function move(e) {
   if (e.pointerType === 'mouse') hover(p.x, p.y);
 }
 function up(e) {
+  // Safari can keep the mouse captured after a drag, so the next click (✓ Build) never reaches the button: let go explicitly
+  try { if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
   const p = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
   if (!p || !gesture) { if (!ptrs.size) gesture = null; return; }
   clearTimeout(gesture.longT);
